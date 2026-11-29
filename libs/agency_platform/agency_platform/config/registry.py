@@ -1,6 +1,7 @@
 """Process-wide access to the shared parameter files and prompts."""
 from functools import lru_cache
 
+from agency_platform.advisor.config import AdvisorFile
 from agency_platform.config.models_schema import ModelsFile
 from agency_platform.config.params import ParamFile
 from agency_platform.config.prompts import PromptStore
@@ -93,6 +94,15 @@ def scope_file() -> ParamFile[ScopeFile]:
 
 def scope() -> ScopeFile:
     return scope_file().get()
+
+
+@lru_cache
+def advisor_file() -> ParamFile[AdvisorFile]:
+    return _named(ParamFile(get_settings().config_dir / "advisor.yaml", AdvisorFile), "advisor")
+
+
+def advisor() -> AdvisorFile:
+    return advisor_file().get()
 
 
 @lru_cache

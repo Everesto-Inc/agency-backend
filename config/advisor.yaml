@@ -1,0 +1,83 @@
+# Guided advisor (docs/systems/advisor.md). Hot-reloaded; also editable in Admin → Settings → Advisor.
+# must_know: asked first (unless the user's profile has them). refine: asked only when they split the remaining
+# cars (chosen from the data). A rule filters on a candidate field: in [...] · gte · lte. No rule = no filter.
+# Cars without a value for a field are kept (marked unknown), never hidden.
+
+domains:
+  ev:
+    title: Find your electric car
+    intro: A few quick questions — one click each. Answers are saved to "About you" so you're never asked twice.
+    country: FR
+    stop_at: 8              # stop narrowing down when this few cars are left
+    max_refine: 3           # at most this many narrowing questions
+    min_coverage: 0.5       # a narrowing question needs a known value for half of the cars
+    shortlist: 3
+
+    must_know:
+      - key: budget
+        label: Budget for the new car?
+        help: The list price in France, before any bonus.
+        field: price_fr
+        options:
+          - {id: lt20, label: under €20,000, value: {max: 20000}, rule: {lte: 20000}}
+          - {id: b20_30, label: "€20,000–30,000", value: {min: 20000, max: 30000}, rule: {lte: 30000}}
+          - {id: b30_40, label: "€30,000–40,000", value: {min: 30000, max: 40000}, rule: {lte: 40000}}
+          - {id: gt40, label: over €40,000, value: {min: 40000}}
+          - {id: unknown, label: I don't know yet, unknown: true}
+      - key: km_per_year
+        label: How much do you drive per year?
+        options:
+          - {id: lt8, label: under 8,000 km, value: {min: 4000, max: 8000}}
+          - {id: k8_15, label: "8,000–15,000 km", value: {min: 8000, max: 15000}}
+          - {id: k15_25, label: "15,000–25,000 km", value: {min: 15000, max: 25000}}
+          - {id: gt25, label: over 25,000 km, value: {min: 25000, max: 35000}}
+          - {id: unknown, label: I don't know, unknown: true}
+        default: 13000
+        default_note: "Assumed 13,000 km per year — roughly the French average for a private car."
+      - key: home_charging
+        label: Can you charge at home or at work?
+        options:
+          - {id: home, label: At home, value: home}
+          - {id: work, label: At work, value: work}
+          - {id: neither, label: Neither, value: none}
+          - {id: unknown, label: Not sure yet, unknown: true}
+        default: unknown
+
+    refine:
+      - key: body_type
+        label: What kind of car?
+        field: body_type
+        options:
+          - {id: city, label: Small city car, value: city, rule: {in: [city]}}
+          - {id: family, label: Family car / estate, value: family, rule: {in: [family]}}
+          - {id: suv, label: SUV, value: suv, rule: {in: [suv]}}
+          - {id: sporty, label: Sporty, value: sporty, rule: {in: [sporty]}}
+          - {id: van, label: Van / people carrier, value: van, rule: {in: [van]}}
+          - {id: any, label: No preference, value: any}
+      - key: made_in
+        label: Where should it be made?
+        help: Where the cars sold in France are built — it can change the incentives you get.
+        field: factory_country
+        options:
+          - {id: europe, label: Europe, value: europe,
+             rule: {in: [FR, DE, ES, IT, CZ, SK, HU, PL, PT, RO, SI, BE, NL, AT, SE, GB, TR, MA]}}
+          - {id: korea, label: South Korea, value: korea, rule: {in: [KR]}}
+          - {id: japan, label: Japan, value: japan, rule: {in: [JP]}}
+          - {id: usa, label: USA / Mexico, value: usa, rule: {in: [US, MX]}}
+          - {id: china, label: China, value: china, rule: {in: [CN]}}
+          - {id: any, label: No preference, value: any}
+      - key: range
+        label: How far do you need to go on one charge?
+        field: range_km
+        options:
+          - {id: r300, label: "300 km or more", value: 300, rule: {gte: 300}}
+          - {id: r400, label: "400 km or more", value: 400, rule: {gte: 400}}
+          - {id: r500, label: "500 km or more", value: 500, rule: {gte: 500}}
+          - {id: any, label: Doesn't matter much, value: any}
+      - key: fast_charging
+        label: How fast should it charge on the motorway?
+        field: dc_kw
+        options:
+          - {id: dc100, label: "100 kW or more", value: 100, rule: {gte: 100}}
+          - {id: dc150, label: "150 kW or more (≈ 20 min 10→80 %)", value: 150, rule: {gte: 150}}
+          - {id: any, label: Doesn't matter much, value: any}

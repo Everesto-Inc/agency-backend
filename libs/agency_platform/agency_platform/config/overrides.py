@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from agency_platform.config.params import ParamFile
 from agency_platform.config.registry import (
+    advisor_file,
     evals_file,
     guardrails_file,
     memory_file,
@@ -52,6 +53,8 @@ _BASE = [
     Section("guardrails", "Guardrails", "Injection check (off / flag / block), picture limits.", guardrails_file),
     Section("memory", "Chat memory", "How many messages the assistants read word for word, when older ones are "
                                      "folded into the summary, the fast copy's size and lifetime.", memory_file),
+    Section("advisor", "Guided advisor", "The advisor's questions, answer choices, how each answer filters the "
+                                         "candidates, when to stop narrowing down.", advisor_file),
     Section("privacy", "Privacy & retention", "PII masking, how long texts, pictures and logs are kept.", privacy_file),
     Section("evals", "Quality checks", "Online judge sampling, drift and offline eval settings.", evals_file),
 ]

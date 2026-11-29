@@ -29,6 +29,13 @@ class PreferenceRepository:
             (canonical_uuid(user_id), domain))
         return {r["pref_key"]: Preference(r["pref_key"], r["value"], r["source"], r["updated_at"]) for r in rows}
 
+    async def all(self, user_id: str) -> list[tuple[str, Preference]]:
+        """Every saved answer of the user, every domain: [(domain, preference)]."""
+        rows = await self._db.fetch(
+            """SELECT domain, pref_key, value, source, updated_at FROM user_preferences
+               WHERE user_id = %s ORDER BY domain, pref_key""", (canonical_uuid(user_id),))
+        return [(r["domain"], Preference(r["pref_key"], r["value"], r["source"], r["updated_at"])) for r in rows]
+
     async def set_many(self, user_id: str, domain: str, values: Mapping[str, Any], source: Source) -> None:
         """Upsert several answers at once. An answer the user gave never gets overwritten by a default."""
         if not values:

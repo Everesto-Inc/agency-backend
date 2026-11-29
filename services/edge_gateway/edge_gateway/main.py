@@ -7,6 +7,7 @@ from agency_platform.config.settings import get_settings
 from agency_platform.service import ServiceSpec, create_service_app
 from edge_gateway.quality_gauges import start_quality_gauges, stop_quality_gauges
 from edge_gateway.routes_admin import admin_router
+from edge_gateway.routes_advisor import advisor_router, profile_router
 from edge_gateway.routes_auth import router as auth_router
 from edge_gateway.routes_chat import router as chat_router
 from edge_gateway.routes_chat import topics_router
@@ -52,6 +53,9 @@ TAGS = [
     {"name": "Usage", "description": "My tokens and cost, per topic (live today, plus history)."},
     {"name": "Dashboard", "description": "My monthly usage dashboard: pick a month (GET /dashboard/months), "
                                          "then one call returns everything the screen needs. Own data only."},
+    {"name": "Advisor", "description": "The guided advisor: a few forms (realistic choices, 'I don't know'), "
+                                       "questions picked from the data, a transparent shortlist — and 'About you', "
+                                       "the saved answers (see and forget them)."},
     {"name": "Admin: dashboard", "description": "Platform-wide monthly dashboard, and any user's dashboard. Admin only."},
     {"name": "Admin: usage & billing", "description": "Spend per topic and per user. Admin only."},
     {"name": "Admin: models & routing", "description": "Model performance, tier routing, canaries. Admin only."},
@@ -89,6 +93,8 @@ app = create_service_app(
             (uploads_router, "/api/v1/uploads"),
             (topics_router, "/api/v1/topics"),
             (usage_router, "/api/v1/usage"),
+            (advisor_router, "/api/v1/advisor"),
+            (profile_router, "/api/v1/profile"),
             (dashboard_router, "/api/v1/dashboard"),
             (admin_dashboard_router, "/api/v1/admin/dashboard"),
             (settings_router, "/api/v1/admin/settings"),

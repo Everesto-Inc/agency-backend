@@ -314,3 +314,40 @@ async def test_the_enrichment_system_account_exists_and_cannot_log_in(db):
     assert row["role"] == "service" and row["plan"] == "internal" and not row["is_active"]
     with pytest.raises(UnauthorizedError):
         await AccountRepository(db).authenticate(row["email"], "anything")
+
+
+async def test_ev_candidates_join_catalogue_facts_and_electricity_price(db):
+    from agency_platform.catalog import Fact, FactStatus, SourceKind, entity_key
+    from agency_platform.repositories import CatalogFactRepository, EvCandidateRepository, PreferenceRepository
+
+    tag = uuid.uuid4().hex[:6]
+    make = f"Testmake{tag}"
+    for i, (variant, year, rng, dc, cons) in enumerate([("Standard", 2024, 410, 128, 16.5), ("Long Range", 2025, 560, 175, 15.2),
+                                                        ("Old", 2015, 150, 50, 18.0)]):
+        await db.execute(
+            """INSERT INTO ev_catalog (source, source_id, make, model, variant, release_year, usable_battery_kwh,
+                                       consumption_kwh_100km, est_range_km, dc_max_kw)
+               VALUES ('test', %s, %s, 'EV9X', %s, %s, 60, %s, %s, %s)""", (f"{tag}-{i}", make, variant, year, cons, rng, dc))
+    ent = entity_key(make, "EV9X")
+    now = datetime.now(UTC)
+    await CatalogFactRepository(db).save(Fact("ev", ent, "price_fr", 41990, SourceKind.MAKER, "maker", "https://m.example/p",
+                                              now, now + timedelta(days=30), FactStatus.VERIFIED, quote="41 990 €"))
+    await CatalogFactRepository(db).save(Fact("ev", ent, "factory_country", "KR", SourceKind.OPEN_DATA, "Wikidata",
+                                              "https://w.example/q", now, now + timedelta(days=30),
+                                              FactStatus.NEEDS_REVIEW, quote="Korea"))
+    await db.execute("""INSERT INTO country_level_info (country_code, metric, value, currency, source)
+                        VALUES ('ZZ', 'electricity_price_per_kwh', 0.2516, 'EUR', 'Eurostat')
+                        ON DUPLICATE KEY UPDATE value = 0.2516""")
+    repo = EvCandidateRepository(db)
+    [c] = [c for c in await repo.candidates(now, since_year=2020) if c["entity"] == ent]
+    assert (c["year"], c["range_km"], c["dc_kw"], c["consumption_kwh_100km"]) == (2025, 560, 175.0, 15.2)
+    assert c["price_fr"] == 41990 and c["factory_country"] is None          # not reviewed → not used
+    assert c["name"] == f"{make} EV9X"
+    assert await repo.electricity_price("ZZ") == (0.2516, "Eurostat")
+    accounts = AccountRepository(db)
+    user = await accounts.create(f"adv-{tag}@example.com", "a-long-password-123", plan="free")
+    prefs = PreferenceRepository(db)
+    await prefs.set_many(user.id, "ev", {"budget": {"option": "b30_40"}}, "form")
+    await prefs.set_many(user.id, "general", {"country": "FR"}, "chat")
+    assert [(d, p.key) for d, p in await prefs.all(user.id)] == [("ev", "budget"), ("general", "country")]
+    await accounts.erase(user.id)

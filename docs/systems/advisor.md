@@ -4,7 +4,8 @@ For **big decisions** ("should I switch to an EV?", "which EV under €30k?"): a
 (choices with realistic ranges and "I don't know"), then a recommendation built from verified data. Chat stays
 for free questions; the advisor is the guided path.
 
-**Status:** planned — segment S5 (backend) and S6 (frontend). See the [plan](../plan.md).
+**Status:** backend built (S5) — the web page comes in S6. See the [plan](../plan.md).
+Questions and choices: `config/advisor.yaml` (also editable in Admin → Settings → Guided advisor).
 
 ## The flow
 
@@ -59,9 +60,25 @@ shown with [change]; contradictions (low km but high fuel spend) are flagged, ne
 
 | Part | Responsibility | Pattern |
 |---|---|---|
-| `Form` schema (shared with chat) | fields, options, ranges, defaults, "don't know" values | one schema, many uses (DRY) |
-| `QuestionPicker` | best next question from the candidates' facts | Strategy (information gain today) |
-| `CandidateFilter` | catalogue filter built from the answers | Specification |
-| `AdvisorSession` | asked → answered → recommending → done | State |
-| `ProfileRepository` · `DemandStatsRepository` | all SQL | Repository |
-| API on `agency_edge_gateway` | start · answer · result | — |
+| Part | Where | Pattern |
+|---|---|---|
+| config: questions, options (value + filter rule), defaults, stop rules | `agency_platform/advisor/config.py` · `config/advisor.yaml` | validated Registry |
+| filter rules (`in` · `gte` · `lte`; unknown values kept) | `advisor/rules.py` | Specification |
+| question picker (entropy of the split × known-data coverage; useless options hidden) | `advisor/picker.py` | Strategy |
+| engine: start from the profile, next form, answers, skip, transparent shortlist | `advisor/engine.py` (pure, no I/O) | State |
+| candidates: catalogue + verified facts + official electricity price | `repositories/ev_candidates.py` | Repository (read model) |
+| I/O: session in Redis (24 h), profile, demand (once per session), look-ups for unknown values | `edge_gateway/advisor_service.py` | providers per domain (Open/Closed) |
+
+## API (on the gateway)
+
+| Call | Does |
+|---|---|
+| `POST /api/v1/advisor/ev/sessions` | start — questions already in your profile are skipped |
+| `POST /api/v1/advisor/ev/sessions/{id}/answers` | `{answers: {question: option}, skip}` → the next form or the result |
+| `GET /api/v1/advisor/ev/sessions/{id}` | the current step again |
+| `GET /api/v1/profile` · `DELETE /api/v1/profile?domain=&key=` | "About you": see and forget saved answers |
+
+**The result** lists the remaining count, a shortlist (known values first, then range, then price) with "why"
+(the answers each car matches) and the values still unknown, the yearly home-charging cost from the official
+electricity price and your km, and every assumption. Unknown values of the shortlist are queued for
+[data enrichment](enrichment.md) — the advisor improves the data it needs.
