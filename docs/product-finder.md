@@ -19,6 +19,53 @@ room for notes, and the decision table + open questions at the end. Open it in F
 | 🔍 | **the cheap model** — task `extraction` (low tier) | reads one shop page: title, price, version, "needs a phone plan?" | small, one call per page |
 | ⚙️ | **our code** | everything that must be right: safe fetching, price-on-page check, budgets, currency, final price check | free |
 
+## 0 · The crew — who is who
+
+```mermaid
+flowchart TB
+  subgraph LIVE["LIVE (v2) — 1 CrewAI crew · 1 agent · 1 task"]
+    A1["🧠 <b>Product Research Specialist</b><br/>goal: find products that fit + best prices, with proof<br/>backstory: prompt <i>research_role</i><br/>model: task-tool_use → mid tier<br/>max 12 steps · 8 searches · 15 pages"]:::agent
+    T1["📋 Task <i>research_task</i><br/>in: question + chat, date, country<br/>out: the answer (Markdown)"]:::task
+    T1 --> A1
+  end
+  A1 -->|calls| S1["🔧 search_web<br/>open web, or only<br/>the country's shops"]:::code
+  A1 -->|calls| R1["🔧 read_page<br/>text + offer,<br/>price verified on the page"]:::code
+  A1 -->|calls| F1["🔧 convert_currency<br/>ECB rates"]:::code
+  R1 --> X1["🔍 extractor (cheap model)<br/>reads one shop page"]:::cheap
+
+  classDef agent fill:#f5f3ff,stroke:#7c3aed,color:#3b0764
+  classDef task fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+  classDef code fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef cheap fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+```
+
+```mermaid
+flowchart TB
+  subgraph HOLD["ON HOLD — 3 agents (each its own one-agent crew), run by our code"]
+    direction TB
+    RS["🧠 <b>Review scout</b><br/>mode: reviews & buying guides first<br/>backstory: <i>searcher_role</i> · mode: <i>mode_review_scout</i><br/>task: <i>searcher_task</i> → Findings<br/>model: tool_use (mid) · 4 searches · 8 pages"]:::agent
+    SS["🧠 <b>Shop scout</b><br/>mode: shops & price comparison first<br/>backstory: <i>searcher_role</i> · mode: <i>mode_shop_scout</i><br/>task: <i>searcher_task</i> → Findings<br/>model: tool_use (mid) · 4 searches · 8 pages"]:::agent
+    MG["⚙️ merge (code)<br/>duplicates · verified prices"]:::code
+    QR["🧠 <b>Quality Reviewer</b> (no tools)<br/>backstory: <i>reviewer_role</i><br/>task: <i>reviewer_task</i> → Review (verdict, discarded, answer)<br/>model: synthesis (mid) · max 1 extra round"]:::agent
+    RS -->|parallel| MG
+    SS -->|parallel| MG
+    MG --> QR
+  end
+  RS -. same 3 tools .-> T["🔧 search_web · read_page · convert_currency"]:::code
+  SS -. same 3 tools .-> T
+
+  classDef agent fill:#f5f3ff,stroke:#7c3aed,color:#3b0764
+  classDef code fill:#ecfdf5,stroke:#059669,color:#064e3b
+```
+
+| Agent | Status | Role | Tools | Model | Prompts (`prompts/product_finder.yaml`) | Limits (`config/agents/product_finder.yaml`) |
+|---|---|---|---|---|---|---|
+| Product Research Specialist | **live** | finds products + prices, writes the answer | search_web, read_page, convert_currency | `tool_use` (mid) | research_role, research_task | research: 12 steps, 8 searches, 15 pages |
+| Review scout | on hold | reviews/guides first → candidates → prices | same 3 | `tool_use` (mid) | searcher_role, searcher_task, mode_review_scout | crew.searchers: 4 searches, 8 pages |
+| Shop scout | on hold | shops/price comparison first → what's sold | same 3 | `tool_use` (mid) | searcher_role, searcher_task, mode_shop_scout | crew.searchers: 4 searches, 8 pages |
+| Quality Reviewer | on hold | drops what doesn't fit, checks the request is met, writes the answer | none | `synthesis` (mid) | reviewer_role, reviewer_task | crew.reviewer: 1 extra round |
+| Extractor (not a CrewAI agent) | live | reads one shop page inside `read_page` | — | `extraction` (low) | extractor | — |
+
 ## 1 · The whole journey
 
 ```mermaid
