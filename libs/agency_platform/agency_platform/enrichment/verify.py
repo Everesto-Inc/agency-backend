@@ -85,7 +85,7 @@ class QuoteSupportsValue:
         elif spec.type == "choice":
             ok = any(_has_word(q, w) for w in [c.value, *spec.choices.get(c.value, [])])
         else:
-            ok = fold(str(c.value)) in fold(q)
+            ok = _has_word(q, str(c.value))       # a whole word/phrase, never a fragment of another word
         return Verdict(ok, c, "" if ok else "the quote doesn't contain the value")
 
 

@@ -12,6 +12,7 @@ from edge_gateway.routes_chat import router as chat_router
 from edge_gateway.routes_chat import topics_router
 from edge_gateway.routes_conversations import conversations_router
 from edge_gateway.routes_dashboard import admin_dashboard_router, dashboard_router
+from edge_gateway.routes_data import data_router
 from edge_gateway.routes_experiments import experiments_router
 from edge_gateway.routes_images import UPLOAD_BODY_LIMIT, images_router, uploads_router
 from edge_gateway.routes_settings import settings_router
@@ -59,6 +60,8 @@ TAGS = [
     {"name": "Admin: experiments", "description": "Test datasets and config tests (draft vs live). Admin only."},
     {"name": "Admin: skills", "description": "Install instruction packs (SKILL.md) from GitHub, review them, switch "
                                              "them on per assistant (text only, scripts never run). Admin only."},
+    {"name": "Admin: data", "description": "Catalogue facts filled by data enrichment: review queue (approve / "
+                                           "reject with the source quote), facts per item, the queue. Admin only."},
     {"name": "Admin: settings", "description": "Edit config values live (validated, versioned, rollback). Admin only."},
     {"name": "Admin: guardrails", "description": "Every time a guardrail fired (quota, injection, PII, grounding, uploads…). Admin only."},
     {"name": "Admin: accounts & runs", "description": "Plans, disabling users, run and LLM-call inspection. Admin only."},
@@ -91,6 +94,7 @@ app = create_service_app(
             (settings_router, "/api/v1/admin/settings"),
             (experiments_router, "/api/v1/admin/experiments"),
             (skills_router, "/api/v1/admin/skills"),
+            (data_router, "/api/v1/admin/data"),
             (admin_router, "/api/v1/admin"),
         ],
         body_limits={"/api/v1/uploads": UPLOAD_BODY_LIMIT,

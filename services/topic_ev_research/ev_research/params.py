@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from agency_platform.config.params import ParamFile
 from agency_platform.config.settings import PlatformSettings, get_settings
+from agency_platform.enrichment.spec import EnrichmentConfig
 
 
 class EVSettings(PlatformSettings):
@@ -51,6 +52,14 @@ class KnowledgeBase(BaseModel):
     use_catalog: bool = True
 
 
+class EnrichmentSources(BaseModel):
+    ademe_csv: str = "https://data.ademe.fr/data-fair/api/v1/datasets/ademe-car-labelling/raw"
+    ademe_page: str = "https://data.ademe.fr/datasets/ademe-car-labelling"
+    wikidata_api: str = "https://www.wikidata.org/w/api.php"
+    wikidata_sparql: str = "https://query.wikidata.org/sparql"
+    user_agent: str = "agency-catalogue/1.0"
+
+
 class EVParams(BaseModel):
     country_data: CountryData
     ev_specs: EVSpecs
@@ -58,6 +67,8 @@ class EVParams(BaseModel):
     assumptions: Assumptions
     fx: FX = FX()
     kb: KnowledgeBase = KnowledgeBase()
+    enrichment: EnrichmentConfig = EnrichmentConfig()
+    enrichment_sources: EnrichmentSources = EnrichmentSources()
 
 
 def settings() -> EVSettings:

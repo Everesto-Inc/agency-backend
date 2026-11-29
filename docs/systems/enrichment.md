@@ -7,8 +7,8 @@ so the guided advisor and the assistants can filter and compare on real data.
     A value enters the database **only with proof**: the source page or dataset, the exact quote, the date — and
     our code checks the value is really in that quote/page. Never from a model's memory.
 
-**Status:** S2 (data) and S3 (engine) built · S4 (EV fields, Wikidata, nightly job, Admin review) next.
-See the [plan](../plan.md).
+**Status:** S2 (data), S3 (engine) and S4 (EV fields, ADEME + Wikidata + maker sites, nightly CronJob
+`ev-enrichment`, Admin review API) built. See the [plan](../plan.md).
 
 ## How it works
 
@@ -39,37 +39,53 @@ flowchart TD
 
 ## Sources per field (EV, France first)
 
-| Field | First source | Fallback | Auto-approve | Valid |
-|---|---|---|---|---|
-| body type, seats | Wikidata (open, CC0) | maker's site | two sources agree | 1 year |
-| factory country | Wikidata (production location) | maker's site, official FR bonus list | **never** (changes the real price) | 6 months |
-| price in France | — | maker's French site (list price) | the maker's own page | 30 days |
-| French bonus eligibility | the official list of eligible models | — | official list | 30 days |
-| battery, range, charging | Open EV Data (already loaded) | — | open data | weekly refresh |
+What the sources really contain (checked 2026-11-29), and how each field uses them:
 
-## Configuration (planned)
+| Source | Kind | What it really has | Used for |
+|---|---|---|---|
+| **ADEME Car Labelling** (French environment agency, Licence Ouverte 2.0) | official | body type, list price, bonus — but only ~39 EV models from about 2022 (Zoe, Corsa-e, EV6…; no EV3, Renault 5, Model Y, ID.3, MG4) | **body type only** — prices and bonus amounts in it are out of date |
+| **Wikidata** (CC0) | open data | body class for some models ("supermini", "compact car", "crossover"), factory location for some — incomplete (e.g. Model Y: Fremont, Berlin, Texas — not Shanghai) | body type; factory country **as a hint, always reviewed** |
+| **Maker sites** (33 French maker domains, web lookup) | maker | current price, seats, body, factory | price in France, seats, everything else as fallback |
+| French bonus eligibility | — | **no current official open data found** | not filled yet |
+
+| Field | Sources in order | Approval | Valid |
+|---|---|---|---|
+| `body_type` (city · family · suv · sporty · van) | ADEME → Wikidata → maker sites | two sources agree | 2 years |
+| `seats` | maker sites | maker site | 2 years |
+| `price_fr` (EUR, lowest new list price) | maker sites | maker site | 30 days |
+| `factory_country` (ISO code) | Wikidata → maker sites | **always reviewed** (it changes the real price) | 1 year |
+
+Model calls of the web lookup are billed to an **inactive system account** (`enrichment@system.agency.internal`,
+migration 0018) — visible in Admin → Usage, unable to log in.
+
+## Configuration
+
+`config/agents/ev_research.yaml → enrichment` (fields, choices with the words that mean them, sites, approval,
+validity) and `enrichment_sources` (ADEME / Wikidata addresses). Example:
 
 ```yaml
-# config/agents/ev_research.yaml → enrichment
 enrichment:
+  batch: 20                 # queue items per run
+  nightly_entities: 50      # newest catalogue models queued per night
   fields:
-    body_type:
-      sources: [wikidata]
-      web_fallback: {allowed_sites: [maker sites], max_pages: 3}
-      auto_approve: two_sources_agree
-      valid_days: 365
-    factory_country:
-      sources: [wikidata]
-      web_fallback: {allowed_sites: [maker sites, official FR bonus list]}
-      auto_approve: never
-      valid_days: 180
     price_fr:
-      sources: []
-      web_fallback: {allowed_sites: [renault.fr, peugeot.fr, kia.com, …], max_pages: 2}
-      auto_approve: official_site
+      description: "the lowest new list price in France (prix catalogue, TTC), before any bonus"
+      type: money
+      unit: EUR
+      min: 8000
+      max: 300000
+      web: {search_hint: "prix", max_pages: 2, sites: {renault.fr: maker, kia.com: maker, …}}
+      approval: official_or_maker
       valid_days: 30
-  nightly: {models: 50, by: demand}
 ```
+
+## Running it
+
+| How | What |
+|---|---|
+| CronJob `ev-enrichment` (02:40 nightly) | `python -m ev_research.enrichment nightly`: queue the missing fields of the 50 newest models, run a batch |
+| by hand | `python -m ev_research.enrichment run --limit 20`: run what is queued (e.g. after "look this up") |
+| Admin API `/api/v1/admin/data/…` | review queue, approve / reject with the quote, facts per model, queue counts, "look this up" |
 
 ## Design
 

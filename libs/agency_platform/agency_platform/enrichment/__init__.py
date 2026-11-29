@@ -18,6 +18,8 @@ from agency_platform.enrichment.sources import (
 from agency_platform.enrichment.spec import EnrichmentConfig, FieldSpec, WebLookup
 from agency_platform.enrichment.verify import DEFAULT_CHAIN, verify
 
-__all__ = ["DEFAULT_CHAIN", "Candidate", "EnrichmentConfig", "EnrichmentPipeline", "Extracted", "FactSource",
+SYSTEM_USER_ID = "00000000-0000-4000-8000-00000000e001"   # migration 0018: inactive, bills background model calls
+
+__all__ = ["DEFAULT_CHAIN", "SYSTEM_USER_ID", "Candidate", "EnrichmentConfig", "EnrichmentPipeline", "Extracted", "FactSource",
            "FieldSpec", "ItemResult", "LlmValueExtractor", "LookupRequest", "RunReport", "SafePageFetcher",
            "Verdict", "WebLookup", "WebLookupSource", "split_hints", "verify"]

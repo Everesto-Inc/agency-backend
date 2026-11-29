@@ -34,7 +34,7 @@ flowchart TD
 | electricity prices (DE, FR) | Eurostat `nrg_pc_204` (official) | weekly CronJob `ev-kb-refresh` |
 | petrol / diesel prices | EU Weekly Oil Bulletin (official) | weekly |
 | ~1,300 EVs: battery, range, consumption, charging curve | Open EV Data (MIT) | weekly |
-| price, body type, seats, factory country, FR bonus | — **missing** → [Data enrichment](enrichment.md) (S3–S4) | — |
+| price (FR), body type, seats, factory country | [Data enrichment](enrichment.md): ADEME · Wikidata · maker sites, with proof | nightly CronJob `ev-enrichment` |
 
 ## Tools (tool agent)
 

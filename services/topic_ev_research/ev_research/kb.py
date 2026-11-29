@@ -184,6 +184,12 @@ def _token_in(w: str, have: list[str]) -> bool:
     return w in have or f"e{w}" in have or f"{w}e" in have or (w.startswith("e") and w[1:] in have)
 
 
+def model_in(model: str, text: str) -> bool:
+    """Pure: every word of `model` is in `text`, with the same e-/-e and punctuation rules as the catalogue."""
+    want, have = _tokens(model), _tokens(text)
+    return bool(want) and all(_token_in(w, have) for w in want)
+
+
 def match_catalog(rows: list[dict[str, Any]], make: str, model: str, year: int | None, trim: str = "") -> dict[str, Any] | None:
     """Pure: best catalogue row for the asked car, + the other variants of that model. None if the model isn't there.
 

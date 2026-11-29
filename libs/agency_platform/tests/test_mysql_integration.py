@@ -304,3 +304,13 @@ async def test_enrichment_pipeline_runs_on_the_real_queue_and_fact_store(db):
     assert sorted(f.status.value for f in stored) == ["verified", "verified"]     # the first was promoted
     assert (await facts.current("ev_it", [ent], ["body_type"], datetime.now(UTC)))[(ent, "body_type")].value == "suv"
     assert await queue.claim(5, domain="ev_it") == []                              # finished, not re-claimed
+
+
+async def test_the_enrichment_system_account_exists_and_cannot_log_in(db):
+    from agency_platform.enrichment import SYSTEM_USER_ID
+
+    row = await db.fetchrow("SELECT email, role, plan, is_active, hashed_password FROM users WHERE id = %s",
+                            (SYSTEM_USER_ID,))
+    assert row["role"] == "service" and row["plan"] == "internal" and not row["is_active"]
+    with pytest.raises(UnauthorizedError):
+        await AccountRepository(db).authenticate(row["email"], "anything")

@@ -44,3 +44,9 @@ async def test_list_accounts_filters_by_plan():
     assert "WHERE plan = %s" in db.calls[0][0] and db.calls[0][1] == ("none", 10)
     await repo.list_accounts()
     assert "WHERE" not in db.calls[1][0] and db.calls[1][1] == (100,)
+
+
+async def test_a_stored_value_that_is_not_a_hash_never_logs_in_and_never_crashes():
+    from agency_platform.auth.passwords import verify_password
+    assert await verify_password("anything", "!") is False
+    assert await verify_password("anything", None) is False

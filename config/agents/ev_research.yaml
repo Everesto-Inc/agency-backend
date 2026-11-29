@@ -36,3 +36,118 @@ kb:
   countries: [DE, FR]
   official_staleness_days: 220
   use_catalog: true
+
+# Data enrichment (docs/systems/enrichment.md): fills catalogue facts the advisor filters on — with proof only.
+# Sources in order; 'web' = search only the listed sites, read the page, the cheap model returns value + exact quote,
+# our code checks the quote is on the page and contains the value. Kinds: official | open_data | maker | web.
+enrichment:
+  batch: 20                     # queue items per run
+  nightly_entities: 50          # cars queued per night (newest models first)
+  fields:
+    body_type:
+      description: "the car's body style, as the advisor groups it"
+      type: choice
+      choices:                  # advisor category → words that mean it (English, French, ADEME, Wikidata)
+        city: [city car, supermini, mini car, small car, citadine, A-segment, B-segment]
+        family: [hatchback, compact car, small family car, family car, large family car, sedan, saloon, berline,
+                 compacte, break, station wagon, estate, estate car, liftback, fastback]
+        suv: [SUV, sport utility vehicle, crossover, crossover SUV, compact crossover SUV, compact SUV,
+              TS TERRAINS/CHEMINS]
+        sporty: [sports car, grand tourer, coupe, coupé, roadster, cabriolet]
+        van: [MPV, minivan, minibus, multi-purpose vehicle, monospace, ludospace, combispace, minispace]
+      sources: [ademe, wikidata]
+      web: &makers
+        search_hint: ""
+        max_pages: 2
+        sites: &maker_sites
+          renault.fr: maker
+          peugeot.fr: maker
+          citroen.fr: maker
+          dacia.fr: maker
+          dsautomobiles.fr: maker
+          opel.fr: maker
+          fiat.fr: maker
+          jeep.fr: maker
+          alfaromeo.fr: maker
+          kia.com: maker
+          hyundai.com: maker
+          tesla.com: maker
+          volkswagen.fr: maker
+          skoda.fr: maker
+          cupraofficial.fr: maker
+          audi.fr: maker
+          bmw.fr: maker
+          mini.fr: maker
+          mercedes-benz.fr: maker
+          smart.com: maker
+          volvocars.com: maker
+          polestar.com: maker
+          toyota.fr: maker
+          lexus.fr: maker
+          nissan.fr: maker
+          honda.fr: maker
+          mazda.fr: maker
+          byd.com: maker
+          mgmotor.fr: maker
+          xpeng.com: maker
+          leapmotor.com: maker
+          porsche.com: maker
+          ford.fr: maker
+      approval: two_sources_agree
+      valid_days: 730
+    seats:
+      description: "number of seats"
+      type: int
+      min: 2
+      max: 9
+      web: {search_hint: "places", max_pages: 2, sites: *maker_sites}
+      approval: official_or_maker
+      valid_days: 730
+    price_fr:
+      description: "the lowest new list price in France (prix catalogue, TTC), before any bonus"
+      type: money
+      unit: EUR
+      min: 8000
+      max: 300000
+      web: {search_hint: "prix", max_pages: 2, sites: *maker_sites}
+      approval: official_or_maker
+      valid_days: 30
+    factory_country:
+      description: "the country where the cars sold in France are built"
+      type: choice
+      choices:
+        FR: [France]
+        DE: [Germany, Allemagne, Deutschland]
+        ES: [Spain, Espagne]
+        IT: [Italy, Italie]
+        CZ: [Czech Republic, Czechia, Tchéquie, République tchèque]
+        SK: [Slovakia, Slovaquie]
+        HU: [Hungary, Hongrie]
+        PL: [Poland, Pologne]
+        PT: [Portugal]
+        RO: [Romania, Roumanie]
+        SI: [Slovenia, Slovénie]
+        BE: [Belgium, Belgique]
+        NL: [Netherlands, Pays-Bas]
+        AT: [Austria, Autriche]
+        SE: [Sweden, Suède]
+        GB: [United Kingdom, UK, Royaume-Uni, England]
+        TR: [Turkey, Türkiye, Turquie]
+        CN: [China, Chine, People's Republic of China]
+        KR: [South Korea, Korea, Corée du Sud, Corée]
+        JP: [Japan, Japon]
+        US: [United States, United States of America, USA, États-Unis]
+        MX: [Mexico, Mexique]
+        IN: [India, Inde]
+        MA: [Morocco, Maroc]
+      sources: [wikidata]
+      web: {search_hint: "usine production", max_pages: 2, sites: *maker_sites}
+      approval: never           # changes the real price (bonus rules) → always reviewed by an admin
+      valid_days: 365
+
+enrichment_sources:
+  ademe_csv: https://data.ademe.fr/data-fair/api/v1/datasets/ademe-car-labelling/raw
+  ademe_page: https://data.ademe.fr/datasets/ademe-car-labelling
+  wikidata_api: https://www.wikidata.org/w/api.php
+  wikidata_sparql: https://query.wikidata.org/sparql
+  user_agent: "agency-catalogue/1.0 (catalogue enrichment; respects robots and rate limits)"
