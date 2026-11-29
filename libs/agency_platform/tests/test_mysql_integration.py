@@ -54,6 +54,7 @@ def _call(request_id: str, user_id: str | None, client: str = "ev_research", **o
         "route_reason": "task synthesis", "tier": "mid", "model": "gemini-flash", "attempt": 1, "status": "success",
         "error_type": None, "prompt_tokens": 100, "completion_tokens": 50, "cost_usd": 0.0012, "latency_ms": 800,
         "streamed": False, "cached": False, "canary": False, "pii_redactions": 0,
+        "started_at": datetime.now(UTC) - timedelta(seconds=1),
     } | over
     return tuple(row[c] for c in CALL_COLUMNS)
 
@@ -175,7 +176,8 @@ async def test_full_lifecycle(db):
     # retention with tiny windows touches nothing recent; export + erase
     out = await RetentionRepository(db, chunk=2).apply(RetentionConfig(
         run_text_days=30, llm_calls_days=180, eval_results_days=365, expired_refresh_tokens_days=7))
-    assert set(out) == {"agent_runs_text", "eval_cases_text", "llm_calls", "eval_results", "refresh_tokens"}
+    assert set(out) == {"agent_runs_text", "eval_cases_text", "llm_calls", "eval_results", "refresh_tokens",
+                        "guardrail_events", "interrupted_runs"}
     exported = await accounts.export(acct.id)
     assert exported["account"]["email"] == email and len(exported["runs"]) == 1
     await accounts.erase(acct.id)
