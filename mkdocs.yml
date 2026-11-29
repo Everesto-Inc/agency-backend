@@ -6,7 +6,13 @@ nav:
   - Start here: index.md
   - Run it locally: getting-started.md
   - Architecture: architecture.md
-  - Product Finder — how it decides: product-finder.md
+  - Plan — one company, many agents: plan.md
+  - AI systems:
+      - EV Helper: systems/ev.md
+      - Product Finder — how it decides: systems/product-finder.md
+      - Finance Analyst: systems/finance.md
+      - Guided advisor (planned): systems/advisor.md
+      - Data enrichment (planned): systems/enrichment.md
   - Chat memory: memory.md
   - Admin guide (guardrails, settings, experiments): admin.md
   - Using the APIs: apis.md

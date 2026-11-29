@@ -10,6 +10,9 @@ model routing, evaluation and monitoring.
 | **Cheapest Product Finder** (`product_finder`) | finds products that fit (reviews, guides) and their best prices, verified on shop pages | CrewAI | [agency-product-finder-api](/catalog/default/api/agency-product-finder-api/definition) |
 | **Finance Analyst** (`finance`) | volatility, drawdown, analysis of tickers | AutoGen | [agency-finance-api](/catalog/default/api/agency-finance-api/definition) |
 
+**Where this is going:** one company, many agents, one front door — see the [plan](plan.md) and the
+[AI systems](systems/ev.md) pages (one per system).
+
 Users talk to **one public API** ([agency-api](/catalog/default/api/agency-api/definition)): they log in,
 ask anything at `/chat`, and the question is routed to the right assistant. Every LLM call of every
 assistant goes through **one model gateway**, which picks the Gemini model and records tokens and cost.

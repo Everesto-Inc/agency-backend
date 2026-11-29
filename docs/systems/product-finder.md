@@ -3,7 +3,7 @@
 What happens between a shopper's question and the answer, and **who decides each step**.
 Decision points are numbered **D1 … D10** so notes and discussions can point at them.
 
-**To draw on it (iPad):** [download the PDF](assets/product-finder-decisions.pdf) — one diagram per A4 page with
+**To draw on it (iPad):** [download the PDF](../assets/product-finder-decisions.pdf) — one diagram per A4 page with
 room for notes, and the decision table + open questions at the end. Open it in Files, Notes or GoodNotes.
 
 !!! info "Live vs. on hold"
