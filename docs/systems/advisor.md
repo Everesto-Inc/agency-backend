@@ -4,7 +4,8 @@ For **big decisions** ("should I switch to an EV?", "which EV under €30k?"): a
 (choices with realistic ranges and "I don't know"), then a recommendation built from verified data. Chat stays
 for free questions; the advisor is the guided path.
 
-**Status:** backend built (S5) — the web page comes in S6. See the [plan](../plan.md).
+**Status:** built — backend (S5) and the web pages (S6): **Advisor** in the main menu, **Account → About you**,
+**Admin → Data**. See the [plan](../plan.md).
 Questions and choices: `config/advisor.yaml` (also editable in Admin → Settings → Guided advisor).
 
 ## The flow

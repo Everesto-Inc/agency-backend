@@ -53,7 +53,7 @@ flowchart LR
 | S3 | **Enrichment engine** (platform, generic) | field specs from config, sources (open data · official lists · web via LLM), verifier chain, pipeline, review states | S2 | ✅ built (MySQL-tested) |
 | S4 | **EV catalogue enrichment** | ADEME + Wikidata + maker sites for body type, seats, FR price, factory country; nightly CronJob; Admin review API (FR bonus: no current open data) | S3 | ✅ built (MySQL-tested) |
 | S5 | **Guided advisor** (backend) | form schema, question picker from data, sessions, profile + demand writes, API on the gateway | S2, S4 | ✅ built (MySQL-tested) |
-| S6 | **Frontend** | advisor page, forms in chat, "About you" in Account, Admin → Data (review queue, freshness, demand) | S4, S5 | next |
+| S6 | **Frontend** | advisor page, "About you" in Account, Admin → Data (review queue, facts per car, queue) — forms inside chat later | S4, S5 | ✅ built (agency-frontend) |
 | S7 | **EV → CrewAI** | EV crew with the existing tools; parity with today's EV tests | — | |
 | S8 | **Gateway rename** `edge_gateway` → `agency_edge_gateway` | code, Kubernetes/gitops, ingress, CI, Backstage catalog, docs — one coordinated deploy | — | |
 | S9 | **Measure** | test sets (Product Finder, advisor), page-outcome stats, baselines | S5 | |
