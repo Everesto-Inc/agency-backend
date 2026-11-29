@@ -8,12 +8,12 @@ os.environ.setdefault("PROMPTS_DIR", str(ROOT / "prompts"))
 
 import pytest
 
+from agency_platform.agents.crewai_bridge import gateway_llm as _llm
 from agency_platform.security.ssrf import FetchedPage
 from agency_platform.testing import FakeLLM, fake_context
 from agency_platform.tools.search import SearchResult
 from product_finder import offers
 from product_finder.agent import ProductFinderAgent
-from product_finder.crews import _llm
 from product_finder.pages import storage_in, structured_offers
 from product_finder.research import Research, mark_unverified, parse_amount
 

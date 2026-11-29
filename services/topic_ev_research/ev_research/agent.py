@@ -1,4 +1,4 @@
-"""TopicAgent adapter: LangGraph events -> platform AgentEvents."""
+"""TopicAgent adapter: the EV CrewAI Flow's steps -> platform AgentEvents (status lines while it runs)."""
 import asyncio
 import logging
 from collections.abc import AsyncIterator
@@ -14,7 +14,7 @@ from agency_platform.tools.fx import FXRates
 from agency_platform.tools.images import ImageStore
 from agency_platform.tools.objectstore import ObjectStore
 from ev_research import kb, repository
-from ev_research.graph import build_graph
+from ev_research.flow import run_flow
 from ev_research.params import params
 from ev_research.sources import CrawlerPool, FactSources, build_search
 
@@ -32,11 +32,10 @@ _STATUS = {
 
 class EVResearchAgent(TopicAgent):
     topic = "ev_research"
-    framework = "langgraph"
+    framework = "crewai"
 
     def __init__(self) -> None:
         self._crawler = CrawlerPool()
-        self._graph = None
         self._sources: FactSources | None = None
         self._fx: FXRates | None = None
         self._images: ImageStore | None = None
@@ -47,7 +46,6 @@ class EVResearchAgent(TopicAgent):
         self._fx = FXRates(app.state.http, get_redis(), lambda: (params().fx.url, params().fx.cache_ttl_s))
         # pictures in answers: on only when the bucket is configured (S3_*); otherwise EV says it can't show one
         self._images = ImageStore(get_db(), app.state.http, ObjectStore.from_settings(get_settings(), app.state.http))
-        self._graph = build_graph()
         self._kb_task = asyncio.create_task(self._kb_first_load(app.state.http), name="ev-kb-first-load")
 
     async def _kb_first_load(self, http) -> None:
@@ -65,23 +63,30 @@ class EVResearchAgent(TopicAgent):
         await self._crawler.stop()
 
     async def run(self, prompt: str, ctx: RunContext) -> AsyncIterator[AgentEvent]:
-        assert self._graph is not None and self._sources is not None
-        config = {
-            "configurable": {"ctx": ctx, "sources": self._sources, "fx": self._fx, "images": self._images},
-            "run_name": "ev_research",
-            "metadata": {"request_id": ctx.request_id, "user_plan": ctx.user.plan},  # LangSmith
-            "tags": ["topic:ev_research"],
-        }
-        final: dict[str, Any] = {}
-        async for update in self._graph.astream({"query": prompt}, config=config, stream_mode="updates"):
-            for node, out in update.items():
-                out = out or {}
-                final.update(out)
-                if out.get("error"):
-                    code = "OUT_OF_SCOPE" if out.get("out_of_scope") else "EV_PIPELINE_ERROR"
-                    yield AgentEvent.error(out["error"], code=code, node=node)
-                elif node in _STATUS and (node != "pictures" or out):  # no picture asked → no status line
-                    yield AgentEvent.status(_STATUS[node], node=node)
+        assert self._sources is not None
+        events: asyncio.Queue = asyncio.Queue()
+
+        async def on_step(node: str, out: dict[str, Any]) -> None:
+            if out.get("error"):
+                code = "OUT_OF_SCOPE" if out.get("out_of_scope") else "EV_PIPELINE_ERROR"
+                events.put_nowait(AgentEvent.error(out["error"], code=code, node=node))
+            elif node in _STATUS and (node != "pictures" or out):  # no picture asked → no status line
+                events.put_nowait(AgentEvent.status(_STATUS[node], node=node))
+
+        deps = {"ctx": ctx, "sources": self._sources, "fx": self._fx, "images": self._images}
+        job = asyncio.ensure_future(run_flow(prompt, deps, on_step))
+        try:
+            while not job.done() or not events.empty():
+                get = asyncio.ensure_future(events.get())
+                done, _ = await asyncio.wait({get, job}, return_when=asyncio.FIRST_COMPLETED)
+                if get in done:
+                    yield get.result()
+                else:
+                    get.cancel()
+            final = job.result()
+        finally:
+            if not job.done():
+                job.cancel()
 
         if final.get("error"):
             return

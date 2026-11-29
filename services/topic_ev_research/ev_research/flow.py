@@ -1,33 +1,39 @@
-"""EV research as a deterministic LangGraph state machine.
+"""EV research as a CrewAI Flow (was a LangGraph state machine — same steps, same rules).
 
-    parse_intent (LLM, low tier) -> retrieve (crawl+verify, cached) -> calculate (pure Python)
-        -> synthesize (LLM, mid tier, grounded only in state) -> log_run
+    parse_intent (LLM, low tier) ─router─▶ retrieve (crawl+verify, cached) ─router─▶ calculate (pure Python)
+                                │                                         └─▶ (failure) log_run
+                                ├─▶ (general question) tool_agent — a CrewAI agent with the EV tools
+                                └─▶ (not EV / failure) log_run
+        calculate → synthesize (LLM, mid tier, grounded only in state) → pictures → log_run
 
 Never guesses what changes the answer: without a stated country there are no local prices or running
 costs (the answer asks for the country); every default it used (model year, km/year) is listed as an
 assumption; a car price found for another market is converted to the local currency, never mixed.
 
-Only two nodes touch an LLM, each through the model gateway with a *task*
-(not a model), so tiering, plan ceilings, tracking and fallback are uniform.
-Any failure routes straight to log_run so failed runs are audited too.
+Every LLM call goes through the model gateway with a *task* (not a model), so tiering, plan ceilings,
+tracking and fallback are uniform. Any failure routes straight to log_run so failed runs are audited too.
+The steps are plain async functions (state, deps) → update; the Flow only decides the order.
 """
 import asyncio
+import inspect
 import json
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
-from langchain_core.runnables import RunnableConfig
-from langgraph.graph import END, StateGraph
-from pydantic import BaseModel
+from crewai.flow.flow import Flow, listen, or_, router, start
+from pydantic import BaseModel, PrivateAttr
 
 from agency_platform.agents.base import RunContext
 from agency_platform.errors import AppError
 from agency_platform.tools.fx import RATE_SOURCE
 from agency_platform.tools.images import markdown as images_markdown
 from ev_research import calc, repository
-from ev_research import tools as ev_tools
+from ev_research import crew as ev_crew
 from ev_research.params import params
 from ev_research.sources import FactSources
+
+Deps = Mapping[str, Any]          # ctx, sources, fx, images — what the steps need
 
 
 class EVState(TypedDict, total=False):
@@ -83,13 +89,12 @@ def country_of(code: str | None) -> str | None:
     return code if len(code) == 2 and code.isalpha() else None
 
 
-def _deps(config: RunnableConfig) -> tuple[RunContext, FactSources]:
-    c = config["configurable"]
-    return c["ctx"], c["sources"]
+def _deps(deps: Deps) -> tuple[RunContext, FactSources]:
+    return deps["ctx"], deps["sources"]
 
 
-async def parse_intent(state: EVState, config: RunnableConfig) -> dict[str, Any]:
-    ctx, _ = _deps(config)
+async def parse_intent(state: EVState, deps: Deps) -> dict[str, Any]:
+    ctx, _ = _deps(deps)
     p = ctx.prompt("parse_intent")
     history = [{"role": m["role"], "content": m["content"]} for m in ctx.history[-4:] if m["role"] in ("user", "assistant")]
     system = p.system + (f"\n\nSummary of the earlier conversation (context only):\n{ctx.summary}" if ctx.summary else "")
@@ -136,9 +141,9 @@ async def parse_intent(state: EVState, config: RunnableConfig) -> dict[str, Any]
     }
 
 
-async def retrieve(state: EVState, config: RunnableConfig) -> dict[str, Any]:
+async def retrieve(state: EVState, deps: Deps) -> dict[str, Any]:
     """All lookups in parallel; each is cache-first."""
-    ctx, sources = _deps(config)
+    ctx, sources = _deps(deps)
     country = state.get("country_code")
     jobs: dict[str, Any] = {"specs_a": sources.ev_specs(**state["vehicle_a"], ctx=ctx)}
     if state.get("vehicle_b"):
@@ -161,13 +166,13 @@ async def retrieve(state: EVState, config: RunnableConfig) -> dict[str, Any]:
             out[key] = None
             continue
         out[key] = result
-    await _local_prices(out, config)
+    await _local_prices(out, deps)
     return out
 
 
-async def _local_prices(out: dict[str, Any], config: RunnableConfig) -> None:
+async def _local_prices(out: dict[str, Any], deps: Deps) -> None:
     """A car price found in another currency → add the local amount (ECB rate); the original is always kept."""
-    fx = config["configurable"].get("fx")
+    fx = deps.get("fx")
     local = (out.get("electricity_price") or out.get("fuel_price") or {}).get("currency")
     for key in ("specs_a", "specs_b"):
         specs = out.get(key)
@@ -183,7 +188,7 @@ async def _local_prices(out: dict[str, Any], config: RunnableConfig) -> None:
             out[key] = {**specs, "base_price_local": {"amount": amount, "currency": local.upper(), "rate_source": RATE_SOURCE}}
 
 
-def calculate(state: EVState) -> dict[str, Any]:
+def calculate(state: EVState, deps: Deps | None = None) -> dict[str, Any]:
     km = state["annual_mileage_km"]
     price = state.get("electricity_price")
     kwh_price = float(price["value"]) if price else None
@@ -220,8 +225,8 @@ GROUNDED_KEYS = ("vehicle_a", "vehicle_b", "country_code", "annual_mileage_km", 
                  "assumptions", "needs")
 
 
-async def synthesize(state: EVState, config: RunnableConfig) -> dict[str, Any]:
-    ctx, _ = _deps(config)
+async def synthesize(state: EVState, deps: Deps) -> dict[str, Any]:
+    ctx, _ = _deps(deps)
     p = ctx.prompt("synthesize")
     grounded = {k: state.get(k) for k in GROUNDED_KEYS}
     try:
@@ -239,13 +244,13 @@ async def synthesize(state: EVState, config: RunnableConfig) -> dict[str, Any]:
     return {"analysis": result.content}
 
 
-async def pictures(state: EVState, config: RunnableConfig) -> dict[str, Any]:
+async def pictures(state: EVState, deps: Deps) -> dict[str, Any]:
     """Asked for a picture → the one cached with the specs (searched already), else image search; stored as our
     copy and appended under the answer as markdown (so it stays in the chat history)."""
-    store = config["configurable"].get("images")
+    store = deps.get("images")
     if not state.get("wants_images") or store is None:
         return {}
-    _, sources = _deps(config)
+    _, sources = _deps(deps)
     found: list[dict[str, str]] = []
     for vkey, skey in (("vehicle_a", "specs_a"), ("vehicle_b", "specs_b")):
         vehicle, specs = state.get(vkey), state.get(skey) or {}
@@ -273,8 +278,8 @@ async def pictures(state: EVState, config: RunnableConfig) -> dict[str, Any]:
     return {"analysis": f"{state.get('analysis') or ''}\n\n{images_markdown(found)}", "pictures": found}
 
 
-async def log_run(state: EVState, config: RunnableConfig) -> dict[str, Any]:
-    ctx, _ = _deps(config)
+async def log_run(state: EVState, deps: Deps) -> dict[str, Any]:
+    ctx, _ = _deps(deps)
     va = state.get("vehicle_a") or {}
     await repository.log_run(
         request_id=ctx.request_id, user_id=ctx.user.id, session_id=ctx.session_id, query=state["query"],
@@ -287,10 +292,10 @@ async def log_run(state: EVState, config: RunnableConfig) -> dict[str, Any]:
     return {}
 
 
-async def tool_agent(state: EVState, config: RunnableConfig) -> dict[str, Any]:
-    """Any EV question the fixed path doesn't cover: the model calls our tools (catalogue, prices, calculators,
+async def tool_agent(state: EVState, deps: Deps) -> dict[str, Any]:
+    """Any EV question the fixed path doesn't cover: a CrewAI agent calls our tools (catalogue, prices, calculators,
     verified specs) and writes the answer from their results only."""
-    ctx, sources = _deps(config)
+    ctx, sources = _deps(deps)
     p = ctx.prompt("tool_agent")
     known = []
     if state.get("country_code"):
@@ -302,7 +307,7 @@ async def tool_agent(state: EVState, config: RunnableConfig) -> dict[str, Any]:
         ctx.skill_instructions()
     history = [{"role": m["role"], "content": m["content"]} for m in ctx.history[-4:] if m["role"] in ("user", "assistant")]
     try:
-        out = await ev_tools.run_tools(state["query"], ctx, sources, system, history, p)
+        out = await ev_crew.answer_with_tools(state["query"], ctx, sources, system, history)
     except AppError as exc:
         return {"error": f"Could not answer: {exc.message}"}
     if not out["answer"]:
@@ -310,33 +315,67 @@ async def tool_agent(state: EVState, config: RunnableConfig) -> dict[str, Any]:
     return {"analysis": out["answer"], "tool_trace": out["trace"]}
 
 
-def _after_intent(state: EVState) -> str:
-    if state.get("error"):
-        return "log_run"
-    return "tool_agent" if state.get("question_kind") == "general" else "retrieve"
+OnStep = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
-def _ok_or_log(next_node: str):
-    def route(state: EVState) -> str:
-        return "log_run" if state.get("error") else next_node
-    return route
+async def _no_step(name: str, out: dict[str, Any]) -> None:
+    return None
 
 
-def build_graph():
-    g = StateGraph(EVState)
-    g.add_node("parse_intent", parse_intent)
-    g.add_node("tool_agent", tool_agent)
-    g.add_node("retrieve", retrieve)
-    g.add_node("calculate", calculate)
-    g.add_node("synthesize", synthesize)
-    g.add_node("pictures", pictures)
-    g.add_node("log_run", log_run)
-    g.set_entry_point("parse_intent")
-    g.add_conditional_edges("parse_intent", _after_intent, ["retrieve", "tool_agent", "log_run"])
-    g.add_edge("tool_agent", "log_run")
-    g.add_conditional_edges("retrieve", _ok_or_log("calculate"), ["calculate", "log_run"])
-    g.add_edge("calculate", "synthesize")
-    g.add_edge("synthesize", "pictures")
-    g.add_edge("pictures", "log_run")
-    g.add_edge("log_run", END)
-    return g.compile()
+class EVFlow(Flow):
+    """The order of the steps (CrewAI Flow). Each step runs its function, merges the update into the state and
+    reports it (status lines in the chat); routers send failures straight to log_run."""
+    _deps: Any = PrivateAttr(default=None)
+    _on_step: Any = PrivateAttr(default=None)
+
+    async def _do(self, name: str, fn: Callable[[EVState, Deps], Any]) -> None:
+        res = fn(self.state, self._deps)                     # async steps, and calculate (pure, synchronous)
+        out = (await res if inspect.isawaitable(res) else res) or {}
+        self.state.update(out)
+        await self._on_step(name, out)
+
+    @start()
+    async def parse_intent(self) -> None:
+        await self._do("parse_intent", parse_intent)
+
+    @router(parse_intent)
+    def after_intent(self) -> str:
+        if self.state.get("error"):
+            return "to_log"
+        return "to_tools" if self.state.get("question_kind") == "general" else "to_retrieve"
+
+    @listen("to_tools")
+    async def tool_agent(self) -> None:
+        await self._do("tool_agent", tool_agent)
+
+    @listen("to_retrieve")
+    async def retrieve(self) -> None:
+        await self._do("retrieve", retrieve)
+
+    @router(retrieve)
+    def after_retrieve(self) -> str:
+        return "to_log" if self.state.get("error") else "to_calculate"
+
+    @listen("to_calculate")
+    async def calculate(self) -> None:
+        await self._do("calculate", calculate)
+
+    @listen(calculate)
+    async def synthesize(self) -> None:
+        await self._do("synthesize", synthesize)
+
+    @listen(synthesize)
+    async def pictures(self) -> None:
+        await self._do("pictures", pictures)
+
+    @listen(or_(pictures, tool_agent, "to_log"))
+    async def log_run(self) -> None:
+        await self._do("log_run", log_run)
+
+
+async def run_flow(query: str, deps: Deps, on_step: OnStep = _no_step) -> dict[str, Any]:
+    """One question through the flow → the final state."""
+    flow = EVFlow(suppress_flow_events=True)
+    flow._deps, flow._on_step = deps, on_step
+    await flow.kickoff_async(inputs={"query": query})
+    return {k: v for k, v in flow.state.items() if k != "id"}

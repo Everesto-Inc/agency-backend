@@ -19,7 +19,7 @@ routing:
 topics:
   ev_research:
     display_name: EV Helper
-    framework: langgraph
+    framework: crewai
     service_url: http://topic-ev-research:8000
     description: >-
       Electric vehicle research: specs (battery, range, charging), running cost

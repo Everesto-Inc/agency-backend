@@ -4,16 +4,16 @@ Answers questions about electric cars — specs, charging, running costs, EV vs 
 France first**, from our own knowledge base before the web.
 
 !!! info "Framework"
-    **Today: LangGraph** (a fixed state machine, below). **Planned: CrewAI** — segment S7 of the
-    [plan](../plan.md) moves it to a crew that keeps the same tools and must pass the same tests.
+    **CrewAI** (since S7 of the [plan](../plan.md); it was LangGraph): a **CrewAI Flow** runs the steps in order
+    (`ev_research/flow.py` — `@start` / `@router` / `@listen`), and general questions go to a **CrewAI agent** with the
+    EV tools (`ev_research/crew.py`). The steps and rules are the same as before; every test of the old graph passes.
 
-## How it decides today (LangGraph)
-
+## How it decides
 ```mermaid
 flowchart TD
   Q([question + chat]):::io --> PI{"🔍 parse_intent (cheap model)<br/>car · compare · general · not EV<br/>+ country, km/year, model"}:::cheap
   PI -->|car / compare| RT["⚙️ retrieve<br/>catalogue first, then verified web lookup<br/>(numbers checked on the page)"]:::code
-  PI -->|general| TA["🧠 tool agent (mid model, max 5 rounds)<br/>search_catalog · car_specs · energy_prices<br/>running_costs · charging_time"]:::agent
+  PI -->|general| TA["🧠 CrewAI agent (mid model, max 6 rounds)<br/>search_catalog · car_specs · energy_prices<br/>running_costs · charging_time"]:::agent
   PI -->|not EV| OS([out of scope → short polite answer]):::io
   RT --> CA["⚙️ calculate<br/>running costs, EV vs fuel (pure Python)"]:::code
   CA --> SY["🧠 synthesize (mid model)<br/>only from grounded data"]:::agent
@@ -36,7 +36,7 @@ flowchart TD
 | ~1,300 EVs: battery, range, consumption, charging curve | Open EV Data (MIT) | weekly |
 | price (FR), body type, seats, factory country | [Data enrichment](enrichment.md): ADEME · Wikidata · maker sites, with proof | nightly CronJob `ev-enrichment` |
 
-## Tools (tool agent)
+## Tools (the CrewAI agent)
 
 | Tool | Does |
 |---|---|

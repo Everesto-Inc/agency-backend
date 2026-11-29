@@ -1,6 +1,4 @@
-"""EV tools: deterministic calculators, catalogue search, and the model ↔ tools loop (facts only from tools)."""
-import json
-from types import SimpleNamespace
+"""EV tools: deterministic calculators and catalogue search (the agent around them: test_crew.py)."""
 
 import pytest
 
@@ -51,47 +49,3 @@ async def test_charging_time_tool_uses_the_catalogue():
     out = await tools.charging_time("VW", "ID.3", 10, 80)
     assert out["found"] and out["method"] == "along the car's charging curve" and out["minutes"] > 0
     assert (await tools.charging_time("Tesla", "Model 3"))["found"] is False
-
-
-class ScriptedModel:
-    """Asks for tools first, then answers using the tool results it was given."""
-    def __init__(self):
-        self.round = 0
-        self.seen = []
-
-    async def chat(self, messages, **kw):
-        self.seen.append((messages, kw))
-        self.round += 1
-        if self.round == 1:
-            calls = [{"id": "c1", "type": "function", "function": {"name": "search_catalog",
-                      "arguments": json.dumps({"min_dc_kw": 200, "sort_by": "dc_power"})}},
-                     {"id": "c2", "type": "function", "function": {"name": "nope", "arguments": "{}"}}]
-            return SimpleNamespace(content="", raw={"choices": [{"message": {"content": None, "tool_calls": calls}}]})
-        tool_msgs = [m for m in messages if m["role"] == "tool"]
-        found = json.loads(tool_msgs[0]["content"])["results"][0]["vehicle"]
-        return SimpleNamespace(content=f"Fastest: {found}", raw={"choices": [{"message": {"content": f"Fastest: {found}"}}]})
-
-
-async def test_the_loop_runs_tools_and_answers_from_their_results():
-    model = ScriptedModel()
-    ctx = SimpleNamespace(llm=model)
-    out = await tools.run_tools("which EV charges fastest?", ctx, sources=None, system="s", history=[], prompt=None)
-    assert out["answer"] == "Fastest: Kia EV6 Long Range"
-    assert out["trace"] == [{"tool": "search_catalog", "args": {"min_dc_kw": 200, "sort_by": "dc_power"}, "ok": True},
-                            {"tool": "nope", "args": {}, "ok": False}]
-    assert model.seen[0][1]["task"] == "tool_use" and model.seen[0][1]["tools"] == tools.TOOL_SPECS
-
-
-async def test_the_loop_forces_an_answer_after_max_steps():
-    class Looping:
-        n = 0
-
-        async def chat(self, messages, **kw):
-            self.n += 1
-            if kw["tool_choice"] == "none":
-                return SimpleNamespace(content="done", raw={"choices": [{"message": {"content": "done"}}]})
-            call = {"id": f"c{self.n}", "function": {"name": "search_catalog", "arguments": "{}"}}
-            return SimpleNamespace(content="", raw={"choices": [{"message": {"tool_calls": [call]}}]})
-    model = Looping()
-    out = await tools.run_tools("q", SimpleNamespace(llm=model), None, "s", [], None)
-    assert out["answer"] == "done" and model.n == tools.MAX_STEPS + 1

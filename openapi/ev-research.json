@@ -489,7 +489,7 @@
     }
   },
   "info": {
-    "description": "The **EV Helper** assistant (langgraph). Log in at the edge API (`POST /api/v1/auth/login`), click **Authorize**, then `POST /api/v1/ev_research/run`.\n\nStreaming (`stream: true`) returns Server-Sent Events: `status`, `tool_call`, `tool_result`, `artifact`, `token` (the answer), `error`, `usage` (tokens + cost), `done`. The same API is available over WebSocket at `/api/v1/ev_research/ws` (first message: `{\"type\": \"auth\", \"token\": \"...\"}`).",
+    "description": "The **EV Helper** assistant (crewai). Log in at the edge API (`POST /api/v1/auth/login`), click **Authorize**, then `POST /api/v1/ev_research/run`.\n\nStreaming (`stream: true`) returns Server-Sent Events: `status`, `tool_call`, `tool_result`, `artifact`, `token` (the answer), `error`, `usage` (tokens + cost), `done`. The same API is available over WebSocket at `/api/v1/ev_research/ws` (first message: `{\"type\": \"auth\", \"token\": \"...\"}`).",
     "title": "EV Helper API",
     "version": "1.0.0"
   },
@@ -942,7 +942,7 @@
   },
   "tags": [
     {
-      "description": "Electric vehicle research: specs (battery, range, charging), running cost and EV-vs-EV / EV-vs-petrol/diesel comparisons per country, grounded in crawled sources. Framework: langgraph.",
+      "description": "Electric vehicle research: specs (battery, range, charging), running cost and EV-vs-EV / EV-vs-petrol/diesel comparisons per country, grounded in crawled sources. Framework: crewai.",
       "name": "EV Helper"
     },
     {

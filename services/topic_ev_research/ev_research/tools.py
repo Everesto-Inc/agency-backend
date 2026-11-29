@@ -5,8 +5,6 @@ The model only DECIDES which tool to call with which arguments and WRITES the an
 from a tool: our catalogue (Open EV Data), official prices (Eurostat, Oil Bulletin), verified specs, and the web
 only inside car_specs as the last resort (numbers checked on the page). Calculations are code, never the model.
 """
-import asyncio
-import json
 import logging
 from collections.abc import Awaitable, Callable
 from itertools import pairwise
@@ -19,8 +17,7 @@ from ev_research.params import params
 
 logger = logging.getLogger(__name__)
 
-MAX_STEPS = 5          # model ↔ tools rounds before we force an answer
-MAX_RESULT_CHARS = 6000
+MAX_STEPS = 5          # model ↔ tools rounds before the agent must answer (ev_research.crew)
 
 
 def _num(v: Any) -> float | None:
@@ -213,47 +210,3 @@ def toolbox(sources, ctx) -> dict[str, Callable[..., Awaitable[dict[str, Any]]]]
     if getattr(ctx, "skills", None):
         tools["read_skill_file"] = ctx.read_skill_file
     return tools
-
-
-# ------------------------------------------------------------------ the loop
-async def run_tools(question: str, ctx, sources, system: str, history: list[dict[str, str]], prompt) -> dict[str, Any]:
-    """Model ↔ tools until it answers (max MAX_STEPS rounds). Returns the answer + every tool call (trace)."""
-    tools = toolbox(sources, ctx)
-    specs = TOOL_SPECS + ([SKILL_FILE_SPEC] if "read_skill_file" in tools else [])
-    messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *history, {"role": "user", "content": question}]
-    trace: list[dict[str, Any]] = []
-    for step in range(MAX_STEPS + 1):
-        force_answer = step == MAX_STEPS
-        result = await ctx.llm.chat(messages, task="tool_use", prompt=prompt, tools=specs,
-                                    tool_choice="none" if force_answer else "auto")
-        msg = (result.raw.get("choices") or [{}])[0].get("message") or {}
-        calls = [] if force_answer else (msg.get("tool_calls") or [])
-        if not calls:
-            return {"answer": (msg.get("content") or result.content or "").strip(), "trace": trace, "steps": step}
-        messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
-
-        async def call(c: dict[str, Any]) -> dict[str, Any]:
-            name = c.get("function", {}).get("name", "")
-            try:
-                args = json.loads(c.get("function", {}).get("arguments") or "{}")
-            except json.JSONDecodeError:
-                args = None
-            fn = tools.get(name)
-            if fn is None or not isinstance(args, dict):     # the model's mistake: tell it, and keep it in the trace
-                trace.append({"tool": name, "args": args if isinstance(args, dict) else {}, "ok": False})
-                return {"error": f"unknown tool {name}" if fn is None else "arguments were not valid JSON"}
-            try:
-                out = await fn(**args)
-            except TypeError as exc:
-                out = {"error": f"bad arguments: {exc}"}
-            except Exception as exc:
-                logger.warning("ev tool failed", extra={"tool": name}, exc_info=True)
-                out = {"error": f"{type(exc).__name__}"}
-            trace.append({"tool": name, "args": args, "ok": "error" not in out})
-            return out
-
-        outputs = await asyncio.gather(*(call(c) for c in calls))
-        for c, out in zip(calls, outputs, strict=True):
-            messages.append({"role": "tool", "tool_call_id": c.get("id", ""),
-                             "content": json.dumps(out, default=str)[:MAX_RESULT_CHARS]})
-    return {"answer": "", "trace": trace, "steps": MAX_STEPS}

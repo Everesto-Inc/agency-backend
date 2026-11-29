@@ -5,7 +5,7 @@ description = "Topic 1: EV helper (LangGraph). Grounded specs + deterministic TC
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "agency-platform",
-    "langgraph>=1.0",
+    "crewai>=1.0",
     "crawl4ai>=0.7",
     "pycountry>=24.6",
 ]

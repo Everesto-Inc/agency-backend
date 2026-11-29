@@ -9,7 +9,7 @@ import pytest
 
 from agency_platform.errors import UpstreamError
 from agency_platform.testing import FakeLLM, fake_context
-from ev_research import calc, graph, repository
+from ev_research import calc, flow, repository
 
 SPECS = {"battery_kwh": 75.0, "range_km": 500.0, "max_charging_kw": 250.0, "efficiency_wh_km": None,
          "base_price": 42990.0, "price_currency": "EUR", "source_url": "https://example.com/m3", "from_cache": False}
@@ -70,9 +70,7 @@ class FakeImages:
 
 async def run(llm, sources, query="Model 3 vs diesel in France, 20000 km", fx=None, images=None):
     ctx = fake_context("ev_research", llm, ROOT / "prompts")
-    g = graph.build_graph()
-    return await g.ainvoke({"query": query},
-                           config={"configurable": {"ctx": ctx, "sources": sources, "fx": fx, "images": images}})
+    return await flow.run_flow(query, {"ctx": ctx, "sources": sources, "fx": fx, "images": images})
 
 
 async def test_full_pipeline_grounded_and_tiered(no_db):
@@ -156,7 +154,7 @@ async def test_foreign_car_price_converted_original_kept(no_db):
 
 
 def test_country_codes_are_validated():
-    assert (graph.country_of("fr"), graph.country_of(" de "), graph.country_of(None), graph.country_of("USA")) == ("FR", "DE", None, None)
+    assert (flow.country_of("fr"), flow.country_of(" de "), flow.country_of(None), flow.country_of("USA")) == ("FR", "DE", None, None)
 
 
 async def test_parse_gets_summary_and_clean_memory_messages(no_db):
@@ -165,8 +163,7 @@ async def test_parse_gets_summary_and_clean_memory_messages(no_db):
     ctx = fake_context("ev_research", llm, ROOT / "prompts",
                        history=[{"role": "user", "content": "I live in France", "topic": "finance", "at": "2026-11-25T10:00:00+00:00"}])
     ctx.summary = "- user drives 20,000 km a year"
-    await graph.build_graph().ainvoke({"query": "and the Model 3?"},
-                                      config={"configurable": {"ctx": ctx, "sources": FakeSources(), "fx": None}})
+    await flow.run_flow("and the Model 3?", {"ctx": ctx, "sources": FakeSources(), "fx": None})
     parse = llm.calls[0]["messages"]
     assert "drives 20,000 km" in parse[0]["content"]                        # summary in the instructions
     assert parse[1] == {"role": "user", "content": "I live in France"}      # only role + content to the model
@@ -213,14 +210,28 @@ async def test_no_picture_unless_asked_and_honest_when_none(no_db):
 
 
 async def test_general_ev_questions_go_to_the_tool_agent(no_db, monkeypatch):
-    from ev_research import graph as g
     seen = {}
 
-    async def run_tools(question, ctx, sources, system, history, prompt):
+    async def answer_with_tools(question, ctx, sources, system, history):
         seen["q"], seen["system"] = question, system
         return {"answer": "The Kia EV6 charges fastest (Open EV Data).", "trace": [{"tool": "search_catalog"}]}
-    monkeypatch.setattr(g.ev_tools, "run_tools", run_tools)
+    monkeypatch.setattr(flow.ev_crew, "answer_with_tools", answer_with_tools)
     general = {"question_kind": "general", "country_code": "DE", "vehicle_a_make": None, "vehicle_a_model": None}
     state = await run(FakeLLM({"intent_parsing": general}), FakeSources(), query="which EV charges fastest in Germany?")
     assert state["analysis"].startswith("The Kia EV6") and state["tool_trace"]
     assert seen["q"] == "which EV charges fastest in Germany?" and "country: DE" in seen["system"]
+
+
+async def test_the_agent_streams_each_step_of_the_crewai_flow_then_the_answer(no_db):
+    from ev_research.agent import EVResearchAgent
+    agent = EVResearchAgent()
+    agent._sources = FakeSources()                                  # what startup() would build
+    ctx = fake_context("ev_research", FakeLLM({"intent_parsing": intent(), "synthesis": "grounded answer"}),
+                       ROOT / "prompts")
+    events = [e async for e in agent.run("Model 3 vs diesel in France, 20000 km", ctx)]
+    assert [e.content for e in events if e.type == "status"] == [
+        "Understood the question (vehicles, country, comparison)",
+        "Retrieved specs (and local energy prices when the country is known) — cache or verified crawl",
+        "Computed running costs deterministically", "Wrote the grounded answer"]
+    assert [e.type for e in events][-2:] == ["artifact", "token"] and events[-1].content == "grounded answer"
+    assert EVResearchAgent.framework == "crewai"

@@ -8,7 +8,7 @@ services/topic_ev_research/
   ev_research/
     main.py                   app = create_topic_service(EVResearchAgent(), settings())  (+ extra routers)
     agent.py                  TopicAgent subclass: turns the framework's events into AgentEvents
-    graph.py                  the LangGraph state machine (framework-specific logic)
+    flow.py                   the CrewAI Flow — the steps and their order (framework-specific logic)
     sources.py, calc.py, …    domain logic
     repository.py             this topic's SQL
     params.py                 typed view of config/agents/ev_research.yaml

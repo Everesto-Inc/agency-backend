@@ -6,7 +6,7 @@ model routing, evaluation and monitoring.
 
 | Topic | What it answers | Framework | API |
 |---|---|---|---|
-| **EV Helper** (`ev_research`) | EV specs, charging cost, EV vs petrol/diesel | LangGraph | [agency-ev-research-api](/catalog/default/api/agency-ev-research-api/definition) |
+| **EV Helper** (`ev_research`) | EV specs, charging cost, EV vs petrol/diesel | CrewAI | [agency-ev-research-api](/catalog/default/api/agency-ev-research-api/definition) |
 | **Cheapest Product Finder** (`product_finder`) | finds products that fit (reviews, guides) and their best prices, verified on shop pages | CrewAI | [agency-product-finder-api](/catalog/default/api/agency-product-finder-api/definition) |
 | **Finance Analyst** (`finance`) | volatility, drawdown, analysis of tickers | AutoGen | [agency-finance-api](/catalog/default/api/agency-finance-api/definition) |
 
@@ -20,7 +20,7 @@ assistant goes through **one model gateway**, which picks the Gemini model and r
 ```mermaid
 flowchart LR
   U[User / frontend] -->|HTTPS| E[edge gateway<br/>auth · /chat · usage · dashboards]
-  E --> EV[EV Helper<br/>LangGraph]
+  E --> EV[EV Helper<br/>CrewAI]
   E --> PF[Product Finder<br/>CrewAI]
   E --> FI[Finance Analyst<br/>AutoGen]
   EV & PF & FI -->|every LLM call| G[model gateway<br/>tier routing · cost ledger]

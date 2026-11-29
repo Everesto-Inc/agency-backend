@@ -12,7 +12,7 @@ The agency is **one company with several AI systems** ("agents"), all behind **o
 ```mermaid
 flowchart LR
   U([User · web app]):::user -->|HTTPS| GW["🚪 agency_edge_gateway<br/>login · plans · /chat triage<br/>advisor · profile · admin"]:::gw
-  GW --> EV["🚗 EV Helper<br/>CrewAI (from LangGraph)"]:::sys
+  GW --> EV["🚗 EV Helper<br/>CrewAI"]:::sys
   GW --> PF["🛒 Product Finder<br/>CrewAI"]:::sys
   GW --> FI["📈 Finance Analyst<br/>AutoGen"]:::sys
   GW --> AD["🧭 Guided advisor<br/>forms · question picker"]:::new
@@ -54,7 +54,7 @@ flowchart LR
 | S4 | **EV catalogue enrichment** | ADEME + Wikidata + maker sites for body type, seats, FR price, factory country; nightly CronJob; Admin review API (FR bonus: no current open data) | S3 | ✅ built (MySQL-tested) |
 | S5 | **Guided advisor** (backend) | form schema, question picker from data, sessions, profile + demand writes, API on the gateway | S2, S4 | ✅ built (MySQL-tested) |
 | S6 | **Frontend** | advisor page, "About you" in Account, Admin → Data (review queue, facts per car, queue) — forms inside chat later | S4, S5 | ✅ built (agency-frontend) |
-| S7 | **EV → CrewAI** | EV crew with the existing tools; parity with today's EV tests | — | |
+| S7 | **EV → CrewAI** | CrewAI Flow for the steps, CrewAI agent for the tools, shared CrewAI bridge (EV + Product Finder); all EV tests pass | — | ✅ built |
 | S8 | **Gateway rename** `edge_gateway` → `agency_edge_gateway` | code, Kubernetes/gitops, ingress, CI, Backstage catalog, docs — one coordinated deploy | — | |
 | S9 | **Measure** | test sets (Product Finder, advisor), page-outcome stats, baselines | S5 | |
 
@@ -86,7 +86,7 @@ the MySQL integration suite; API contract tests; one end-to-end test per flow wi
 
 | System | Framework | Docs |
 |---|---|---|
-| EV Helper | LangGraph → CrewAI (S7) | [EV Helper](systems/ev.md) |
+| EV Helper | CrewAI (Flow + tool agent) | [EV Helper](systems/ev.md) |
 | Product Finder | CrewAI | [Product Finder — how it decides](systems/product-finder.md) |
 | Finance Analyst | AutoGen | [Finance Analyst](systems/finance.md) |
 | Guided advisor | code + forms (no free chat) | [Guided advisor](systems/advisor.md) |
