@@ -6,6 +6,7 @@ nav:
   - Start here: index.md
   - Run it locally: getting-started.md
   - Architecture: architecture.md
+  - Product Finder — how it decides: product-finder.md
   - Chat memory: memory.md
   - Admin guide (guardrails, settings, experiments): admin.md
   - Using the APIs: apis.md
