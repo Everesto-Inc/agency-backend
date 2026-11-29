@@ -183,3 +183,87 @@ async def test_full_lifecycle(db):
     assert len(await runs.llm_calls(rid)) == 2  # ledger kept...
     assert await db.fetchval("SELECT COUNT(*) AS n FROM llm_calls WHERE request_id = %s AND user_id IS NOT NULL",
                              (rid,)) == 0  # ...but anonymised
+
+
+# ------------------------------------------------------------------ S2: facts, queue, profile, demand
+async def test_catalog_facts_store_refresh_review_and_select(db):
+    from agency_platform.catalog import Fact, FactStatus, SourceKind
+    from agency_platform.repositories import CatalogFactRepository
+
+    repo = CatalogFactRepository(db)
+    ent = f"test|{uuid.uuid4().hex[:8]}"
+    now = datetime.now(UTC)
+    web = Fact("ev", ent, "body_type", "crossover", SourceKind.WEB, "blog", "https://blog.example/a", now,
+               now + timedelta(days=30), FactStatus.VERIFIED, quote="a compact crossover")
+    wiki = Fact("ev", ent, "body_type", "SUV", SourceKind.OPEN_DATA, "Wikidata", "https://www.wikidata.org/x",
+                now - timedelta(days=5), now + timedelta(days=300), FactStatus.VERIFIED)
+    review = Fact("ev", ent, "factory_country", "KR", SourceKind.MAKER, "kia.com", "https://kia.example/ev3", now,
+                  now + timedelta(days=180), FactStatus.NEEDS_REVIEW, quote="built in Gwangmyeong, Korea")
+    ids = [await repo.save(f) for f in (web, wiki, review)]
+    assert all(ids)
+    cur = await repo.current("ev", [ent], None, now)
+    assert cur[(ent, "body_type")].value == "SUV"                     # open data beats the newer web value
+    assert (ent, "factory_country") not in cur                          # not reviewed yet
+    assert await repo.missing("ev", [ent], ["body_type", "factory_country", "seats"], now) == \
+        [(ent, "factory_country"), (ent, "seats")]
+    assert [f.id for f in await repo.needs_review("ev") if f.entity == ent] == [ids[2]]
+    assert await repo.review(ids[2], FactStatus.VERIFIED, "admin@example.com")
+    assert (await repo.current("ev", [ent], ["factory_country"], now))[(ent, "factory_country")].value == "KR"
+    # a rejected fact stays rejected when the same source is fetched again
+    await repo.review(ids[0], FactStatus.REJECTED, "admin@example.com")
+    await repo.save(web)
+    again = [f for f in await repo.facts("ev", [ent], ["body_type"]) if f.source_url == web.source_url]
+    assert [f.status for f in again] == [FactStatus.REJECTED]
+
+
+async def test_enrichment_queue_is_idempotent_prioritised_and_claimable(db):
+    from agency_platform.repositories import EnrichmentQueueRepository
+
+    q = EnrichmentQueueRepository(db)
+    ent = f"test|{uuid.uuid4().hex[:8]}"
+    await q.enqueue("ev", ent, "price_fr", "nightly")
+    await q.enqueue("ev", ent, "price_fr", "nightly")                      # no duplicate
+    await q.enqueue("ev", ent, "seats", "nightly")
+    await q.enqueue("ev", ent, "seats", "user_need")                       # same item, higher priority
+    claimed = [i for i in await q.claim(100, domain="ev") if i.entity == ent]
+    assert [(i.field, i.reason, i.attempts) for i in claimed] == [("seats", "user_need", 1), ("price_fr", "nightly", 1)]
+    assert [i for i in await q.claim(100, domain="ev") if i.entity == ent] == []   # nothing left to claim
+    await q.enqueue("ev", ent, "seats", "nightly")                         # running → left alone
+    await q.finish(claimed[0].id, ok=True)
+    await q.finish(claimed[1].id, ok=False, error="maker site blocked")
+    await q.enqueue("ev", ent, "price_fr", "expired")                      # finished → queued again
+    again = [i for i in await q.claim(100, domain="ev") if i.entity == ent]
+    assert [(i.field, i.attempts) for i in again] == [("price_fr", 2)]
+    await q.finish(again[0].id, ok=True)
+
+
+async def test_profile_upsert_never_overwrites_an_answer_with_a_default_and_is_erased_with_the_account(db):
+    from agency_platform.repositories import PreferenceRepository
+
+    accounts = AccountRepository(db)
+    user = await accounts.create(f"pref-{uuid.uuid4().hex[:8]}@example.com", "a-long-password-123", plan="free")
+    prefs = PreferenceRepository(db)
+    await prefs.set_many(user.id, "ev", {"km_per_year": {"min": 15000, "max": 25000}, "home_charging": "none"}, "form")
+    await prefs.set_many(user.id, "ev", {"km_per_year": 13000, "budget": "<30k"}, "default")
+    got = await prefs.get(user.id, "ev")
+    assert got["km_per_year"].value == {"min": 15000, "max": 25000} and got["km_per_year"].source == "form"
+    assert got["budget"].value == "<30k" and got["budget"].source == "default"
+    await prefs.set_many(user.id, "ev", {"budget": "30-40k"}, "chat")             # the user changed their mind
+    assert (await prefs.get(user.id, "ev"))["budget"].value == "30-40k"
+    assert [p["pref_key"] for p in (await accounts.export(user.id))["preferences"]] == \
+        ["budget", "home_charging", "km_per_year"]
+    assert await prefs.delete(user.id, "ev", ["budget"]) == 1
+    await accounts.erase(user.id)
+    assert await prefs.get(user.id, "ev") == {}                                    # gone with the account
+
+
+async def test_demand_counts_are_weekly_and_anonymous(db):
+    from agency_platform.repositories import DemandStatsRepository
+
+    d = DemandStatsRepository(db)
+    cat = f"ev · test {uuid.uuid4().hex[:6]} · SUV"
+    for _ in range(3):
+        await d.bump("ev", cat)
+    await d.bump("ev", cat, at=datetime.now(UTC) - timedelta(weeks=10))           # too old for the top list
+    top = {r["category"]: int(r["count"]) for r in await d.top("ev", weeks=4, limit=500)}
+    assert top[cat] == 3

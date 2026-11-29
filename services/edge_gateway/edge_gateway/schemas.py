@@ -29,6 +29,7 @@ class AccountExport(BaseModel):
     account: dict[str, Any] | None
     runs: list[dict[str, Any]] = Field(..., description="Every run: prompt, answer, tokens, cost, feedback")
     usage_daily: list[dict[str, Any]]
+    preferences: list[dict[str, Any]] = Field(default_factory=list, description="The 'About you' profile")
 
 
 # ------------------------------------------------------------------ topics

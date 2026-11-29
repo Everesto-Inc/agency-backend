@@ -138,7 +138,12 @@ class AccountRepository:
                FROM usage_daily WHERE user_id = %s ORDER BY day, topic""",
             (uid,),
         )
-        return {"account": account, "runs": runs, "usage_daily": usage}
+        preferences = await self._db.fetch(
+            """SELECT domain, pref_key, value, source, updated_at
+               FROM user_preferences WHERE user_id = %s ORDER BY domain, pref_key""",
+            (uid,),
+        )
+        return {"account": account, "runs": runs, "usage_daily": usage, "preferences": preferences}
 
     async def erase(self, user_id: str) -> None:
         """Delete the account and personal data. Per-call LLM ledger rows are kept

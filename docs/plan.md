@@ -49,8 +49,8 @@ flowchart LR
 | # | Segment | Delivers | Depends on | Status |
 |---|---|---|---|---|
 | S1 | **Plan + docs per AI system** | this page, a page per system | — | ✅ |
-| S2 | **Data foundation** (platform) | tables + repositories: catalogue facts with provenance, user profile, demand stats, enrichment queue; pure selection logic | S1 | next |
-| S3 | **Enrichment engine** (platform, generic) | field specs from config, sources (open data · official lists · web via LLM), verifier chain, pipeline, review states | S2 | |
+| S2 | **Data foundation** (platform) | tables + repositories: catalogue facts with provenance, user profile, demand stats, enrichment queue; pure selection logic | S1 | ✅ built (migration 0017) |
+| S3 | **Enrichment engine** (platform, generic) | field specs from config, sources (open data · official lists · web via LLM), verifier chain, pipeline, review states | S2 | next |
 | S4 | **EV catalogue enrichment** | Wikidata + official sources for body type, seats, factory country, FR price, FR bonus; nightly CronJob; Admin review API | S3 | |
 | S5 | **Guided advisor** (backend) | form schema, question picker from data, sessions, profile + demand writes, API on the gateway | S2, S4 | |
 | S6 | **Frontend** | advisor page, forms in chat, "About you" in Account, Admin → Data (review queue, freshness, demand) | S4, S5 | |
