@@ -7,7 +7,8 @@ so the guided advisor and the assistants can filter and compare on real data.
     A value enters the database **only with proof**: the source page or dataset, the exact quote, the date — and
     our code checks the value is really in that quote/page. Never from a model's memory.
 
-**Status:** planned — segments S2 (data), S3 (engine), S4 (EV fields). See the [plan](../plan.md).
+**Status:** S2 (data) and S3 (engine) built · S4 (EV fields, Wikidata, nightly job, Admin review) next.
+See the [plan](../plan.md).
 
 ## How it works
 
@@ -18,7 +19,7 @@ flowchart TD
   Q[("📥 enrichment queue<br/>model × field")]:::data --> SPEC["⚙️ field spec (config)<br/>sources in order · allowed sites<br/>auto-approve rule · valid days"]:::code
   SPEC --> S1["① open / official data<br/>Wikidata · official lists · Open EV Data"]:::code
   S1 -->|found| V
-  S1 -->|nothing| S2["② web lookup (CrewAI agent)<br/>search only the allowed sites<br/>read page → value + exact quote"]:::agent
+  S1 -->|nothing| S2["② web lookup (fixed steps, no agent)<br/>search only the allowed sites → read page<br/>🔍 cheap model: value + exact quote"]:::agent
   S2 --> V{"⚙️ verifier chain<br/>value in the quote? quote on the page?<br/>right type / unit / range?"}:::code
   V -->|fails| X([discarded · Guardrails event]):::stop
   V -->|passes| A{"⚙️ auto-approve rule<br/>e.g. two sources agree,<br/>or the maker's own site"}:::code
@@ -72,14 +73,20 @@ enrichment:
 
 ## Design
 
+Code: `libs/agency_platform/agency_platform/enrichment/` (engine) · `catalog/` (fact model) · `repositories/`.
+
 | Part | Responsibility | Pattern |
 |---|---|---|
-| `FieldSpec` registry | per field: sources in order, allowed sites, approval rule, validity | Registry (from config) |
-| `FactSource` protocol → `WikidataSource`, `OfficialListSource`, `WebLookupSource` | fetch candidates (value + quote + URL) | Strategy · Factory |
-| `Verifier` chain → quote-contains-value, page-contains-quote, type/unit/range | accept or reject a candidate, with a reason | Chain of Responsibility |
-| `ApprovalRule` | verified now, or needs review | Strategy |
-| `EnrichmentPipeline` | queue → spec → sources → verifiers → approval → store | Template Method |
-| `CatalogFactRepository` · `EnrichmentQueueRepository` | all SQL | Repository |
+| `FieldSpec` / `EnrichmentConfig` | per field: type, choices, unit, range, sources in order, web lookup sites, approval rule, validity | Registry (from config, validated) |
+| `FactSource` protocol → `WebLookupSource` (S3), `WikidataSource`, `OfficialListSource` (S4) | fetch candidates (value + quote + URL) | Strategy |
+| `WebLookupSource` = `Search` + `PageFetcher` + `ValueExtractor` | search only allowed sites → read page → cheap model returns value + exact quote | composition, each part replaceable |
+| verifier chain: `NormalizeValue` → `WithinRange` → `QuoteSupportsValue` → `QuoteOnPage` | accept or reject a candidate, with a reason | Chain of Responsibility |
+| approval: `auto` · `official_or_maker` · `two_sources_agree` (promotes the waiting fact) · `never` | verified now, or needs review | Strategy |
+| `EnrichmentPipeline` | queue → spec → sources in order → verify → approve → store; stops at the first verified fact | Template Method · depends on protocols only |
+| `CatalogFactRepository` · `EnrichmentQueueRepository` | all SQL (static statements) | Repository |
+
+**Why the web lookup is not a CrewAI agent:** filling one known field ("Kia EV3 — price in France") is a fixed job.
+Fixed steps with one cheap extraction call are cheaper, predictable and testable; agents stay for open questions.
 
 ## Data (planned, S2)
 

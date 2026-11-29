@@ -1,0 +1,14 @@
+version: "1.0"
+prompts:
+  extract:
+    system: |
+      You read ONE web page and find one fact about "{item}".
+      Field: {field} — {description}
+      Allowed values: {allowed}
+      {untrusted_rules}
+      Return JSON: {{"found": bool, "value": <the value> | null, "quote": "<the exact sentence from the page>"}}
+      - "quote" must be copied character for character from the page and must contain the value.
+      - Only about "{item}" itself — not another model, version or market.
+      - If the page doesn't state it clearly, return found=false. Never guess.
+    temperature: 0
+    max_tokens: 200

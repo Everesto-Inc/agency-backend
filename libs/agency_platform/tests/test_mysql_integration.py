@@ -269,3 +269,38 @@ async def test_demand_counts_are_weekly_and_anonymous(db):
     await d.bump("ev", cat, at=datetime.now(UTC) - timedelta(weeks=10))           # too old for the top list
     top = {r["category"]: int(r["count"]) for r in await d.top("ev", weeks=4, limit=500)}
     assert top[cat] == 3
+
+
+async def test_enrichment_pipeline_runs_on_the_real_queue_and_fact_store(db):
+    from agency_platform.catalog import SourceKind
+    from agency_platform.enrichment import Candidate, EnrichmentPipeline, FieldSpec
+    from agency_platform.repositories import CatalogFactRepository, EnrichmentQueueRepository
+
+    class Open:
+        id = "open"
+
+        async def fetch(self, req, spec):
+            return [Candidate("SUV", "body style: SUV", SourceKind.OPEN_DATA, "Wikidata",
+                              f"https://www.wikidata.org/{req.entity}", datetime.now(UTC))]
+
+    class Maker:
+        id = "web"
+
+        async def fetch(self, req, spec):
+            return [Candidate("crossover", "a compact crossover", SourceKind.MAKER, "kia.com",
+                              f"https://kia.example/{req.entity}", datetime.now(UTC),
+                              page_text="The EV3 is a compact crossover.")]
+
+    spec = FieldSpec(description="body style", type="choice", choices={"suv": ["SUV", "crossover"]},
+                     sources=["open"], web={"sites": {"kia.example": "maker"}}, approval="two_sources_agree",
+                     valid_days=365)
+    ent = f"test|{uuid.uuid4().hex[:8]}"
+    queue, facts = EnrichmentQueueRepository(db), CatalogFactRepository(db)
+    await queue.enqueue("ev_it", ent, "body_type", "user_need")
+    report = await EnrichmentPipeline("ev_it", {"body_type": spec}, {"open": Open(), "web": Maker()},
+                                      facts, queue).run(5)
+    assert report.verified == 1
+    stored = await facts.facts("ev_it", [ent], ["body_type"])
+    assert sorted(f.status.value for f in stored) == ["verified", "verified"]     # the first was promoted
+    assert (await facts.current("ev_it", [ent], ["body_type"], datetime.now(UTC)))[(ent, "body_type")].value == "suv"
+    assert await queue.claim(5, domain="ev_it") == []                              # finished, not re-claimed

@@ -16,7 +16,7 @@ flowchart LR
   GW --> PF["🛒 Product Finder<br/>CrewAI"]:::sys
   GW --> FI["📈 Finance Analyst<br/>AutoGen"]:::sys
   GW --> AD["🧭 Guided advisor<br/>forms · question picker"]:::new
-  EN["🔄 Data enrichment<br/>CronJob · CrewAI for web lookups"]:::new
+  EN["🔄 Data enrichment<br/>CronJob · open data first,<br/>then web lookup (cheap model)"]:::new
   EV & PF & FI & EN -->|every LLM call| MG["🧠 model gateway<br/>tiers · cost · cache"]:::gw
   MG --> GEM[(Gemini)]:::ext
   subgraph SHARED["shared platform data (MySQL)"]
@@ -49,9 +49,9 @@ flowchart LR
 | # | Segment | Delivers | Depends on | Status |
 |---|---|---|---|---|
 | S1 | **Plan + docs per AI system** | this page, a page per system | — | ✅ |
-| S2 | **Data foundation** (platform) | tables + repositories: catalogue facts with provenance, user profile, demand stats, enrichment queue; pure selection logic | S1 | ✅ built (migration 0017) |
-| S3 | **Enrichment engine** (platform, generic) | field specs from config, sources (open data · official lists · web via LLM), verifier chain, pipeline, review states | S2 | next |
-| S4 | **EV catalogue enrichment** | Wikidata + official sources for body type, seats, factory country, FR price, FR bonus; nightly CronJob; Admin review API | S3 | |
+| S2 | **Data foundation** (platform) | tables + repositories: catalogue facts with provenance, user profile, demand stats, enrichment queue; pure selection logic | S1 | ✅ built (migration 0017, MySQL-tested) |
+| S3 | **Enrichment engine** (platform, generic) | field specs from config, sources (open data · official lists · web via LLM), verifier chain, pipeline, review states | S2 | ✅ built (MySQL-tested) |
+| S4 | **EV catalogue enrichment** | Wikidata + official sources for body type, seats, factory country, FR price, FR bonus; nightly CronJob; Admin review API | S3 | next |
 | S5 | **Guided advisor** (backend) | form schema, question picker from data, sessions, profile + demand writes, API on the gateway | S2, S4 | |
 | S6 | **Frontend** | advisor page, forms in chat, "About you" in Account, Admin → Data (review queue, freshness, demand) | S4, S5 | |
 | S7 | **EV → CrewAI** | EV crew with the existing tools; parity with today's EV tests | — | |
@@ -90,4 +90,4 @@ the MySQL integration suite; API contract tests; one end-to-end test per flow wi
 | Product Finder | CrewAI | [Product Finder — how it decides](systems/product-finder.md) |
 | Finance Analyst | AutoGen | [Finance Analyst](systems/finance.md) |
 | Guided advisor | code + forms (no free chat) | [Guided advisor](systems/advisor.md) |
-| Data enrichment | code + CrewAI for web lookups | [Data enrichment](systems/enrichment.md) |
+| Data enrichment | code + cheap model for web lookups | [Data enrichment](systems/enrichment.md) |
