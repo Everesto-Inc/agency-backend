@@ -66,6 +66,88 @@ flowchart TB
 | Quality Reviewer | on hold | drops what doesn't fit, checks the request is met, writes the answer | none | `synthesis` (mid) | reviewer_role, reviewer_task | crew.reviewer: 1 extra round |
 | Extractor (not a CrewAI agent) | live | reads one shop page inside `read_page` | — | `extraction` (low) | extractor | — |
 
+## 0b · Inside one crew — the loop
+
+**CrewAI doesn't think.** It is the loop that carries messages between the brain (Gemini) and the tools (our
+code), and counts the rounds. All the thinking — what to do next, "is this enough?", the answer — is Gemini.
+
+```mermaid
+flowchart TD
+  Q([question + task instructions]):::io --> NB["📓 the notebook<br/>task + question"]:::crew
+  NB --> ASK{"🧠 ① CrewAI sends the whole notebook to Gemini:<br/>'what next?'"}:::agent
+  ASK -->|"'call search_web(…)'"| T1["🔧 search_web → Tavily<br/>titles · links · snippets"]:::code
+  ASK -->|"'call read_page(url)'"| T2["🔧 read_page → download the page<br/>+ 🔍 cheap Gemini finds the price<br/>+ ⚙️ price really on the page?"]:::code
+  ASK -->|"'call convert_currency(…)'"| T3["🔧 convert_currency → ECB rates"]:::code
+  T1 --> W["② CrewAI writes the tool's result<br/>into the notebook"]:::crew
+  T2 --> W
+  T3 --> W
+  W -->|"next round (max 12)"| ASK
+  ASK -->|"'FINAL ANSWER: …'"| OUT([the answer leaves the crew]):::io
+
+  classDef io fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+  classDef crew fill:#f3f4f6,stroke:#6b7280,color:#111827
+  classDef code fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef agent fill:#f5f3ff,stroke:#7c3aed,color:#3b0764
+```
+
+**The notebook** = the list of messages CrewAI keeps for one agent during one question:
+
+```text
+1. system     who you are + rules              (role, goal, backstory = prompt research_role)
+2. user       the task + the shopper's question
+3. assistant  Gemini: "call search_web('leather folio iPad Pro 13 review')"
+4. tool       Tavily's results (titles, links, snippets)
+5. assistant  Gemini: "call read_page('ldlc.com/nomad')"
+6. tool       the page text + "offer: 119.95 EUR, verified on the page"
+…             grows every round
+```
+
+**Why the whole notebook goes to Gemini every round:** Gemini has **no memory between calls** — each call starts
+from zero. To "remember" what it already searched and read, it must be sent the full list again, and it reads all of
+it before deciding the next step (every chat AI works like this). So each round costs more tokens than the last — the
+reason a question uses ~15–20k tokens, and why rounds are capped at 12 and page text at 5,000 characters.
+
+The loop, in plain words (this code lives in the CrewAI library):
+
+```text
+repeat up to 12 times:
+    reply = ask Gemini(notebook)            ← all the thinking happens here
+    if reply is "call a tool":
+        result = run that tool (our code)    ← Tavily / page download / currency
+        add the result to the notebook
+    else:                                    ← "final answer"
+        stop and return it
+```
+
+| Who | Is | Does |
+|---|---|---|
+| 🧠 Gemini Flash | the brain | decides each next step, decides when it has enough, writes the answer |
+| 🔁 CrewAI | the loop | sends the notebook to Gemini, runs the tool Gemini asked for, writes the result back, stops at 12 rounds |
+| 🔧 tools (our code) | the hands | search (Tavily), read a page (download + 🔍 cheap Gemini for the price + ⚙️ price check), convert currency |
+| ⚙️ Product Finder service (our code) | the manager | starts the crew(s), merges results (on hold version), final price check, stores offers |
+
+## 0c · The big picture with two crews (on hold)
+
+Live today there is **one** crew between Product Finder and the answer, and no reviewer.
+
+```mermaid
+flowchart LR
+  Q([question]):::io --> TR["🔍 Triage<br/>which assistant?"]:::cheap
+  TR -->|product question| PF["⚙️ Product Finder<br/>(our code = the manager)"]:::code
+  PF --> C1["🔁 CrewAI 1 — Review scout<br/>loop: 🧠 Gemini ⇄ 🔧 tools<br/>(Tavily · read page · FX)"]:::agent
+  PF --> C2["🔁 CrewAI 2 — Shop scout<br/>loop: 🧠 Gemini ⇄ 🔧 tools<br/>(Tavily · read page · FX)"]:::agent
+  C1 -->|findings| MG["⚙️ merge<br/>duplicates · verified prices"]:::code
+  C2 -->|findings| MG
+  MG --> RV["🔁 CrewAI 3 — Quality Reviewer<br/>🧠 Gemini, no tools<br/>judge + write"]:::agent
+  RV -->|"not enough → 1 more round"| PF
+  RV --> A([answer]):::io
+
+  classDef io fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
+  classDef code fill:#ecfdf5,stroke:#059669,color:#064e3b
+  classDef cheap fill:#fff7ed,stroke:#ea580c,color:#7c2d12
+  classDef agent fill:#f5f3ff,stroke:#7c3aed,color:#3b0764
+```
+
 ## 1 · The whole journey
 
 ```mermaid
