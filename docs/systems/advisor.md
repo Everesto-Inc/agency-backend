@@ -12,7 +12,7 @@ Questions and choices: `config/advisor.yaml` (also editable in Admin → Setting
 ```mermaid
 flowchart TD
   Q(["'Should I switch to an EV?'<br/>(or the Advisor page)"]):::io --> P["⚙️ read the profile ('About you')<br/>+ the chat"]:::code
-  P --> M{"⚙️ must-know inputs missing?<br/>km/year · home charging · budget · current car"}:::code
+  P --> M{"⚙️ must-know inputs missing?<br/>budget · km/year · home charging"}:::code
   M -->|yes| F1["📝 form ① — max 4 questions<br/>ranges + 'I don't know' (= official average)<br/>[Submit] [skip — use averages]"]:::form
   F1 --> SAVE1[("💾 profile")]:::data
   M -->|no| C
@@ -21,7 +21,7 @@ flowchart TD
   N -->|"one still helps<br/>(e.g. 40 cars: body type splits them)"| F2["📝 form ② — 1–3 questions chosen from the data<br/>body type · made in · must-haves"]:::form
   F2 --> SAVE2[("💾 profile + 📊 demand stats<br/>'EV · <30k · FR · SUV · Europe'")]:::data
   SAVE2 --> C
-  N -->|"nothing splits any more<br/>or ≤ 8 cars left"| R["🧠 recommendation crew<br/>real prices · incentives · charging cost for YOUR km<br/>→ top 3 with reasons"]:::agent
+  N -->|"nothing splits any more<br/>or ≤ 8 cars left"| R["⚙️ shortlist (code)<br/>known values first · range · price<br/>yearly charging cost for YOUR km → top 3 with reasons"]:::code
   R --> OUT(["answer + every assumption with [change]<br/>(recalculated by code, no new research)"]):::io
 
   classDef io fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
@@ -58,8 +58,6 @@ shown with [change]; contradictions (low km but high fuel spend) are flagged, ne
 
 ## Design
 
-| Part | Responsibility | Pattern |
-|---|---|---|
 | Part | Where | Pattern |
 |---|---|---|
 | config: questions, options (value + filter rule), defaults, stop rules | `agency_platform/advisor/config.py` · `config/advisor.yaml` | validated Registry |
