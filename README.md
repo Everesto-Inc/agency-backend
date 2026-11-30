@@ -218,7 +218,8 @@ are the handler names (clean generated clients), every error uses the same
 
 ```bash
 TOKEN=$(curl -s localhost:8000/api/v1/auth/register -H 'content-type: application/json' \
-  -d '{"email":"me@example.com","password":"a-long-password"}' | jq -r .access_token)
+  -d '{"email":"me@example.com","password":"a-long-password","profile":{"first_name":"Me","last_name":"Example",
+       "date_of_birth":"1995-05-01","occupation":"software_it","accept_terms":true}}' | jq -r .access_token)
 curl -N localhost:8000/api/v1/chat -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' \
   -d '{"prompt":"Tesla Model 3 2024 vs diesel in France, 15000 km/year"}'
 ```

@@ -16,13 +16,26 @@
             "title": "Account"
           },
           "preferences": {
-            "description": "The 'About you' profile",
+            "description": "The 'About you' answers",
             "items": {
               "additionalProperties": true,
               "type": "object"
             },
             "title": "Preferences",
             "type": "array"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Name, date of birth, occupation… (sign-up form)",
+            "title": "Profile"
           },
           "runs": {
             "description": "Every run: prompt, answer, tokens, cost, feedback",
@@ -75,6 +88,17 @@
       },
       "AccountSummary": {
         "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -108,6 +132,18 @@
             "title": "Email",
             "type": "string"
           },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null = no profile (service accounts, older accounts)",
+            "title": "First Name"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -116,6 +152,50 @@
             "description": "false = deactivated by an admin (can't sign in)",
             "title": "Is Active",
             "type": "boolean"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "occupation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occupation"
+          },
+          "occupation_other": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occupation Other"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
           },
           "plan": {
             "description": "'none' = waiting for activation by an admin",
@@ -1123,26 +1203,6 @@
           }
         },
         "title": "ConversationUpdate",
-        "type": "object"
-      },
-      "Credentials": {
-        "properties": {
-          "email": {
-            "format": "email",
-            "title": "Email",
-            "type": "string"
-          },
-          "password": {
-            "minLength": 10,
-            "title": "Password",
-            "type": "string"
-          }
-        },
-        "required": [
-          "email",
-          "password"
-        ],
-        "title": "Credentials",
         "type": "object"
       },
       "DailyPoint": {
@@ -2566,6 +2626,17 @@
             "title": "Plan Display Name",
             "type": "string"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who you are; null = not filled in yet (older accounts)"
+          },
           "questions_today": {
             "default": 0,
             "description": "Answered questions today (UTC)",
@@ -3147,6 +3218,374 @@
         "title": "PreferenceOut",
         "type": "object"
       },
+      "ProfileFields": {
+        "additionalProperties": false,
+        "description": "Everything the person can edit later (Account → Profile).",
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 3166-1 alpha-2, e.g. FR (optional)",
+            "title": "Country"
+          },
+          "date_of_birth": {
+            "description": "At least 16 years old",
+            "examples": [
+              "1996-04-12"
+            ],
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
+          "first_name": {
+            "description": "Shown in the greeting: “Good evening, <first name>”",
+            "examples": [
+              "Jacer"
+            ],
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "examples": [
+              "Khadka"
+            ],
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Last Name",
+            "type": "string"
+          },
+          "occupation": {
+            "enum": [
+              "student",
+              "software_it",
+              "engineering",
+              "business_finance",
+              "healthcare",
+              "education",
+              "other"
+            ],
+            "title": "Occupation",
+            "type": "string"
+          },
+          "occupation_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when occupation = other",
+            "title": "Occupation Other"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Company or school (optional)",
+            "title": "Organization"
+          },
+          "referral": {
+            "anyOf": [
+              {
+                "enum": [
+                  "friend",
+                  "search",
+                  "social",
+                  "work_school",
+                  "event",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How they heard of us (optional)",
+            "title": "Referral"
+          },
+          "use_cases": {
+            "description": "What they want help with (optional)",
+            "items": {
+              "enum": [
+                "ev",
+                "shopping",
+                "finance",
+                "other"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Use Cases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "date_of_birth",
+          "occupation"
+        ],
+        "title": "ProfileFields",
+        "type": "object"
+      },
+      "ProfileIn": {
+        "additionalProperties": false,
+        "description": "Sign-up / first completion: the terms must be accepted once.",
+        "properties": {
+          "accept_terms": {
+            "const": true,
+            "description": "Must be true: terms of use and privacy notice accepted",
+            "title": "Accept Terms",
+            "type": "boolean"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 3166-1 alpha-2, e.g. FR (optional)",
+            "title": "Country"
+          },
+          "date_of_birth": {
+            "description": "At least 16 years old",
+            "examples": [
+              "1996-04-12"
+            ],
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
+          "first_name": {
+            "description": "Shown in the greeting: “Good evening, <first name>”",
+            "examples": [
+              "Jacer"
+            ],
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "examples": [
+              "Khadka"
+            ],
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Last Name",
+            "type": "string"
+          },
+          "occupation": {
+            "enum": [
+              "student",
+              "software_it",
+              "engineering",
+              "business_finance",
+              "healthcare",
+              "education",
+              "other"
+            ],
+            "title": "Occupation",
+            "type": "string"
+          },
+          "occupation_other": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Required when occupation = other",
+            "title": "Occupation Other"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Company or school (optional)",
+            "title": "Organization"
+          },
+          "referral": {
+            "anyOf": [
+              {
+                "enum": [
+                  "friend",
+                  "search",
+                  "social",
+                  "work_school",
+                  "event",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How they heard of us (optional)",
+            "title": "Referral"
+          },
+          "use_cases": {
+            "description": "What they want help with (optional)",
+            "items": {
+              "enum": [
+                "ev",
+                "shopping",
+                "finance",
+                "other"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Use Cases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "date_of_birth",
+          "occupation",
+          "accept_terms"
+        ],
+        "title": "ProfileIn",
+        "type": "object"
+      },
+      "ProfileOut": {
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "date_of_birth": {
+            "format": "date",
+            "title": "Date Of Birth",
+            "type": "string"
+          },
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "title": "Last Name",
+            "type": "string"
+          },
+          "occupation": {
+            "enum": [
+              "student",
+              "software_it",
+              "engineering",
+              "business_finance",
+              "healthcare",
+              "education",
+              "other"
+            ],
+            "title": "Occupation",
+            "type": "string"
+          },
+          "occupation_label": {
+            "title": "Occupation Label",
+            "type": "string"
+          },
+          "occupation_other": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occupation Other"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
+          },
+          "referral": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referral"
+          },
+          "terms_accepted_at": {
+            "format": "date-time",
+            "title": "Terms Accepted At",
+            "type": "string"
+          },
+          "use_cases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Use Cases",
+            "type": "array"
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "date_of_birth",
+          "occupation",
+          "occupation_label",
+          "occupation_other",
+          "organization",
+          "country",
+          "use_cases",
+          "referral",
+          "terms_accepted_at"
+        ],
+        "title": "ProfileOut",
+        "type": "object"
+      },
       "QuestionLimit": {
         "properties": {
           "daily_question_limit": {
@@ -3249,6 +3688,31 @@
           "refresh_token"
         ],
         "title": "RefreshBody",
+        "type": "object"
+      },
+      "RegisterBody": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "minLength": 10,
+            "title": "Password",
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileIn",
+            "description": "Who you are — saved with the account in one transaction"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "profile"
+        ],
+        "title": "RegisterBody",
         "type": "object"
       },
       "ResultOut": {
@@ -9894,6 +10358,7 @@
         ]
       },
       "get": {
+        "description": "One read of the profile per page load (not cached: personal data stays out of Redis).",
         "operationId": "me",
         "responses": {
           "200": {
@@ -10044,6 +10509,147 @@
         ]
       }
     },
+    "/api/v1/auth/me/profile": {
+      "post": {
+        "description": "Once per account, with the terms accepted. Sending it again changes nothing (use PUT to edit).",
+        "operationId": "create_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error: details.errors lists the offending fields"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit or daily quota reached (codes RATE_LIMITED / QUOTA_EXCEEDED); see the Retry-After header"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Add my profile (accounts from before sign-up asked for one)",
+        "tags": [
+          "Account"
+        ]
+      },
+      "put": {
+        "operationId": "update_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error: details.errors lists the offending fields"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Rate limit or daily quota reached (codes RATE_LIMITED / QUOTA_EXCEEDED); see the Retry-After header"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Edit my profile",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
     "/api/v1/auth/refresh": {
       "post": {
         "description": "Refresh tokens are single-use. Re-using an old one revokes the whole session (theft detection).\nA deactivated account gets 403 ACCOUNT_DISABLED (and loses every session).",
@@ -10108,13 +10714,13 @@
     },
     "/api/v1/auth/register": {
       "post": {
-        "description": "New accounts start on the signup plan from config/plans.yaml. Returns tokens right away.",
+        "description": "New accounts start on the signup plan from config/plans.yaml (usually `none`: an admin activates them).\nThe person's profile (name, date of birth, occupation…) is saved in the same transaction. Returns tokens.",
         "operationId": "register",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Credentials"
+                "$ref": "#/components/schemas/RegisterBody"
               }
             }
           },

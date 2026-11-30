@@ -24,6 +24,7 @@ Production: OCI HeatWave MySQL. Schema = `migrations/NNNN_*.sql`, applied by the
 | `skill_versions`, `skill_files`, `skills` | installed skill version · its files · which version is active for which assistant | Admin → Skills |
 | `catalog_facts` | one verified fact about a catalogue entity, with source, quote and review status | data enrichment |
 | `enrichment_queue` | one value to look up (entity × field), with priority and claim | advisor, nightly job |
+| `user_profiles` | the person behind an account (1:1): name, date of birth, occupation, optional details, terms accepted | sign-up, Account → Profile |
 | `user_preferences` | one saved answer ("About you") per user × domain × key | advisor, account |
 | `demand_stats` | anonymous weekly count per category of what people looked for | advisor |
 
@@ -41,6 +42,7 @@ erDiagram
   users ||--o{ usage_daily : "user_id (FK, cascade)"
   users ||--o{ ev_research_runs : "user_id (FK, cascade)"
   users ||--o{ user_preferences : "user_id (FK, cascade)"
+  users ||--o| user_profiles : "user_id (PK + FK, cascade)"
   conversations ||..o{ agent_runs : "id = session_id (logical)"
   agent_runs ||..o{ llm_calls : "request_id (logical)"
   agent_runs ||..o{ images : "request_id / session_id (logical)"
@@ -56,6 +58,20 @@ erDiagram
     varchar plan "none | free | pro | internal"
     datetime plan_expires_at
     bool is_active
+    int daily_question_limit "null = default (20)"
+  }
+  user_profiles {
+    char36 user_id PK,FK
+    varchar first_name
+    varchar last_name
+    date date_of_birth
+    varchar occupation "student | software_it | … | other"
+    varchar occupation_other
+    varchar organization
+    char2 country
+    json use_cases
+    varchar referral
+    datetime terms_accepted_at
   }
   refresh_tokens {
     bigint id PK

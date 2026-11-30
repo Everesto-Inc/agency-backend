@@ -45,7 +45,8 @@ curl -s localhost:8000/health/ready # {"status":"ok","checks":{"mysql":"ok","red
 
 In http://localhost:8000/docs:
 
-1. **Auth → POST /api/v1/auth/register** with an email + password (≥ 10 characters). Copy `access_token`.
+1. **Auth → POST /api/v1/auth/register** with an email, a password (≥ 10 characters) and a `profile` (first + last name,
+   date of birth, occupation, `accept_terms: true`; Swagger pre-fills an example). Copy `access_token`.
 2. Click **Authorize** (top right), paste the token.
 3. **Chat → POST /api/v1/chat** with `{"prompt": "Range and battery of the 2024 Hyundai Ioniq 5 in Germany?", "stream": false}`.
 4. **Dashboard → GET /api/v1/dashboard** — the tokens and cost that question used.

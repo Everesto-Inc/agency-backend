@@ -16,7 +16,7 @@ Interactive reference for every endpoint: **Backstage → APIs** (each API's *De
 | Group | Endpoints | |
 |---|---|---|
 | Auth | `POST /auth/register`, `/login`, `/refresh`, `/logout` | tokens |
-| Account | `GET /auth/me`, `PUT /auth/me/password`, `GET /auth/me/export`, `DELETE /auth/me` | change password (logs out everywhere), GDPR export + erasure |
+| Account | `GET /auth/me` (incl. `profile`), `POST` / `PUT /auth/me/profile` (add / edit), `PUT /auth/me/password`, `GET /auth/me/export`, `DELETE /auth/me` | change password (logs out everywhere), GDPR export + erasure |
 | Chat | `POST /chat` | any question, auto-routed |
 | Conversations | `GET /conversations`, `GET /conversations/{id}`, `PATCH /conversations/{id}` (rename, pin), `DELETE /conversations/{id}` | chat history — a conversation id is the `session_id` of `/chat`; send it again to continue |
 | Topics | `GET /topics` | assistants + whether my plan includes them |

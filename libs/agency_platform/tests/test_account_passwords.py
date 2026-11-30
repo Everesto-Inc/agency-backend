@@ -41,7 +41,7 @@ async def test_list_accounts_filters_by_plan():
     db = FakeDb()
     repo = AccountRepository(db)
     assert (await repo.list_accounts("none", 10))[0]["plan"] == "none"
-    assert "WHERE plan = %s" in db.calls[0][0] and db.calls[0][1] == ("none", 10)
+    assert "WHERE u.plan = %s" in db.calls[0][0] and "LEFT JOIN user_profiles" in db.calls[0][0] and db.calls[0][1] == ("none", 10)
     await repo.list_accounts()
     assert "WHERE" not in db.calls[1][0] and db.calls[1][1] == (100,)
 

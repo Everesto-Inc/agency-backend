@@ -15,7 +15,9 @@ from typing import Any
 import pymysql
 from redis.asyncio import Redis
 
+from agency_platform.auth import profiles as profile_sql
 from agency_platform.auth.passwords import hash_password, verify_password
+from agency_platform.auth.profiles import ProfileIn
 from agency_platform.cache import rkey
 from agency_platform.config.registry import plans
 from agency_platform.db import Database
@@ -64,14 +66,20 @@ class AccountRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
 
-    async def create(self, email: str, password: str, plan: str, role: str = "user") -> Account:
+    async def create(self, email: str, password: str, plan: str, role: str = "user",
+                     profile: "ProfileIn | None" = None) -> Account:
+        """A new account — with its person's profile in the SAME transaction (sign-up): never an account without the
+        profile it was registered with, and a duplicate email leaves no orphan profile behind."""
         hashed = await hash_password(password)
         user_id = str(uuid.uuid4())
         try:
-            await self._db.execute(
-                "INSERT INTO users (id, email, hashed_password, plan, role) VALUES (%s, %s, %s, %s, %s)",
-                (user_id, email.lower(), hashed, plan, role),
-            )
+            async with self._db.transaction() as conn:
+                await conn.execute(
+                    "INSERT INTO users (id, email, hashed_password, plan, role) VALUES (%s, %s, %s, %s, %s)",
+                    (user_id, email.lower(), hashed, plan, role),
+                )
+                if profile is not None:
+                    await conn.execute(profile_sql.INSERT_SQL, profile_sql.insert_params(user_id, profile))
         except pymysql.err.IntegrityError as exc:
             if exc.args and exc.args[0] == _ER_DUP_ENTRY:
                 raise ConflictError("Email already registered") from None
@@ -114,9 +122,14 @@ class AccountRepository:
 
     async def list_accounts(self, plan: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
         """Newest first; plan='none' = accounts waiting for activation."""
-        where, args = ("WHERE plan = %s", (plan,)) if plan else ("", ())
+        where, args = ("WHERE u.plan = %s", (plan,)) if plan else ("", ())
+        cols = ", ".join(f"u.{c}" for c in _ACCOUNT_COLS.split(", "))
         return await self._db.fetch(
-            f"SELECT {_ACCOUNT_COLS}, created_at FROM users {where} ORDER BY created_at DESC LIMIT %s", (*args, limit)
+            f"""SELECT {cols}, u.created_at, p.first_name, p.last_name, p.occupation, p.occupation_other,
+                       p.organization, p.country
+                FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+                {where} ORDER BY u.created_at DESC LIMIT %s""",
+            (*args, limit),
         )
 
     async def set_role(self, user_id: str, role: str) -> None:
@@ -156,7 +169,14 @@ class AccountRepository:
                FROM user_preferences WHERE user_id = %s ORDER BY domain, pref_key""",
             (uid,),
         )
-        return {"account": account, "runs": runs, "usage_daily": usage, "preferences": preferences}
+        profile = await self._db.fetchrow(
+            """SELECT first_name, last_name, date_of_birth, occupation, occupation_other, organization, country,
+                      use_cases, referral, terms_accepted_at, created_at, updated_at
+               FROM user_profiles WHERE user_id = %s""",
+            (uid,),
+        )
+        return {"account": account, "profile": profile, "runs": runs, "usage_daily": usage,
+                "preferences": preferences}
 
     async def erase(self, user_id: str) -> None:
         """Delete the account and personal data. Per-call LLM ledger rows are kept

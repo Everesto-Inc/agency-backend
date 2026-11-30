@@ -10,13 +10,14 @@ from agency_platform.agents.sessions import SessionStore
 from agency_platform.auth.accounts import AccountRepository, RefreshTokenStore
 from agency_platform.auth.deps import CurrentUser, get_account_directory, get_token_service
 from agency_platform.auth.passwords import MAX_PASSWORD_BYTES
+from agency_platform.auth.profiles import ProfileFields, ProfileIn, ProfileOut, ProfileRepository
 from agency_platform.auth.tokens import TokenService
 from agency_platform.billing.usage import RateLimiter, UsageMeter
 from agency_platform.cache import get_redis
 from agency_platform.config.registry import plans
 from agency_platform.config.settings import get_settings
 from agency_platform.db import get_db
-from agency_platform.errors import AccountDisabledError, UnauthorizedError
+from agency_platform.errors import AccountDisabledError, NotFoundError, UnauthorizedError
 from agency_platform.service import client_ip, openapi
 
 router = APIRouter()
@@ -34,6 +35,10 @@ class Credentials(BaseModel):
         if len(v.encode()) > MAX_PASSWORD_BYTES:
             raise ValueError(f"password must be at most {MAX_PASSWORD_BYTES} bytes")
         return v
+
+
+class RegisterBody(Credentials):
+    profile: ProfileIn = Field(description="Who you are — saved with the account in one transaction")
 
 
 class PasswordChange(BaseModel):
@@ -65,6 +70,10 @@ def refresh_store() -> RefreshTokenStore:
     return RefreshTokenStore(get_db(), get_settings().refresh_token_ttl_days)
 
 
+def profile_repo() -> ProfileRepository:
+    return ProfileRepository(get_db())
+
+
 def limiter() -> RateLimiter:
     return RateLimiter(get_redis())
 
@@ -73,6 +82,7 @@ Tokens = Annotated[TokenService, Depends(get_token_service)]
 Accounts = Annotated[AccountRepository, Depends(accounts)]
 Refresh = Annotated[RefreshTokenStore, Depends(refresh_store)]
 Limiter = Annotated[RateLimiter, Depends(limiter)]
+Profiles = Annotated[ProfileRepository, Depends(profile_repo)]
 
 
 async def _pair(user_id: str, email: str, role: str, plan: str, tokens: TokenService, refresh: RefreshTokenStore) -> TokenPair:
@@ -89,11 +99,12 @@ AUTH, ACCOUNT = ["Auth"], ["Account"]
 
 @router.post("/register", response_model=TokenPair, status_code=201, tags=AUTH, summary="Create an account",
              responses=openapi.errors(409, 422, 429))
-async def register(body: Credentials, request: Request, repo: Accounts, tokens: Tokens, refresh: Refresh, rl: Limiter):
-    """New accounts start on the signup plan from config/plans.yaml. Returns tokens right away."""
+async def register(body: RegisterBody, request: Request, repo: Accounts, tokens: Tokens, refresh: Refresh, rl: Limiter):
+    """New accounts start on the signup plan from config/plans.yaml (usually `none`: an admin activates them).
+    The person's profile (name, date of birth, occupation…) is saved in the same transaction. Returns tokens."""
     s = get_settings()
     await rl.hit(f"register:{client_ip(request, s.trusted_proxy_count, s.client_ip_header)}", 5, 3600)
-    account = await repo.create(body.email, body.password, plans().signup_plan)
+    account = await repo.create(body.email, body.password, plans().signup_plan, profile=body.profile)
     return await _pair(account.id, account.email, account.role, account.effective_plan, tokens, refresh)
 
 
@@ -142,9 +153,11 @@ async def logout(body: RefreshBody, refresh: Refresh) -> None:
 
 
 @router.get("/me", tags=ACCOUNT, summary="My account, plan and questions left today", responses=openapi.AUTHED)
-async def me(user: CurrentUser) -> Me:
+async def me(user: CurrentUser, profiles: Profiles) -> Me:
+    """One read of the profile per page load (not cached: personal data stays out of Redis)."""
     plan = user.plan_config
     return Me(
+        profile=await profiles.get(user.id),
         daily_question_limit=user.question_limit,
         questions_today=await UsageMeter(get_redis()).questions_today(user.id),
         id=user.id,
@@ -155,6 +168,22 @@ async def me(user: CurrentUser) -> Me:
         entitled_topics=plan.topics,
         max_model_tier=plan.max_tier,
     )
+
+
+@router.post("/me/profile", status_code=201, tags=ACCOUNT, summary="Add my profile (accounts from before sign-up asked for one)",
+             responses={**openapi.AUTHED, **openapi.errors(422)})
+async def create_profile(body: ProfileIn, user: CurrentUser, profiles: Profiles) -> ProfileOut:
+    """Once per account, with the terms accepted. Sending it again changes nothing (use PUT to edit)."""
+    return await profiles.create(user.id, body)
+
+
+@router.put("/me/profile", tags=ACCOUNT, summary="Edit my profile",
+            responses={**openapi.AUTHED, **openapi.errors(404, 422)})
+async def update_profile(body: ProfileFields, user: CurrentUser, profiles: Profiles) -> ProfileOut:
+    out = await profiles.update(user.id, body)
+    if out is None:
+        raise NotFoundError("No profile yet: create it first (POST /auth/me/profile)")
+    return out
 
 
 @router.put("/me/password", status_code=204, tags=ACCOUNT, summary="Change my password (logs out every session)",

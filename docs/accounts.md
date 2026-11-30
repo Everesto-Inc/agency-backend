@@ -16,7 +16,7 @@ sequenceDiagram
   participant U as New user
   participant API as Agency API (edge gateway)
   participant A as Admin
-  U->>API: POST /auth/register (email + password)
+  U->>API: POST /auth/register (email + password + profile)
   API-->>U: tokens · plan = none (can log in, can't chat)
   A->>API: GET /admin/users?plan=none
   API-->>A: accounts waiting for activation (id, email, created)
@@ -31,6 +31,25 @@ sequenceDiagram
 | Account on plan `none` | log in, `GET /auth/me`, change own password — nothing that costs |
 | Activated account | chat + topics of its plan, within its quotas |
 | Admin (`role=admin`, plan `pro`) | everything + `/api/v1/admin/…` (activate, reset passwords, deactivate, usage, quality) |
+
+### The person behind an account (sign-up profile)
+
+Sign-up asks **who you are**: first + last name, date of birth (at least 16, GDPR art. 8), occupation (student,
+software & IT, engineering, business & finance, healthcare, education, or other + free text) and, optionally,
+company / school, country, what they want help with and how they heard of us, plus the terms (once).
+
+| Design choice | Why |
+|---|---|
+| own table `user_profiles` (1:1, migration 0020), not columns on `users` | `users` is read on every request and cached in Redis for auth + quotas — personal data stays out of that hot path and out of the cache. Service / system accounts simply have no row |
+| account + profile in **one transaction** | never an account without the profile it signed up with; a duplicate email leaves no orphan |
+| **no Redis** for the name | the web app gets it once per page load with `GET /auth/me` ("Good evening, Jacer") — a cache would only add a second copy of personal data to erase |
+| validated once in the backend (`agency_platform.auth.profiles`), mirrored in the web app | the browser gives instant feedback; the server is the authority (names: letters of any script, no digits / symbols / URLs; `extra = forbid`) |
+| never sent to an LLM, never in a token | the greeting is drawn by the web app; assistants don't need it |
+| erased with the account, included in *Download my data* | `ON DELETE CASCADE`; `GET /auth/me/export → profile` |
+
+Older accounts (created before the form) have no profile: the web app asks for it once (`POST /auth/me/profile`, with
+the terms); afterwards it is edited in Account → Profile (`PUT /auth/me/profile`). Admin → Users shows name and
+occupation on each card, to decide whom to activate.
 
 ### Account lifecycle and the daily question limit
 

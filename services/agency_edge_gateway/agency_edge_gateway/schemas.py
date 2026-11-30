@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from agency_platform.auth.profiles import ProfileOut
+
 # ------------------------------------------------------------------ auth / account
 
 
@@ -25,13 +27,15 @@ class Me(BaseModel):
     max_model_tier: str = Field(..., description="Highest model tier this plan may use")
     daily_question_limit: int | None = Field(None, description="Questions per day, all assistants together; null = not limited")
     questions_today: int = Field(0, description="Answered questions today (UTC)")
+    profile: ProfileOut | None = Field(None, description="Who you are; null = not filled in yet (older accounts)")
 
 
 class AccountExport(BaseModel):
     account: dict[str, Any] | None
     runs: list[dict[str, Any]] = Field(..., description="Every run: prompt, answer, tokens, cost, feedback")
     usage_daily: list[dict[str, Any]]
-    preferences: list[dict[str, Any]] = Field(default_factory=list, description="The 'About you' profile")
+    profile: dict[str, Any] | None = Field(None, description="Name, date of birth, occupation… (sign-up form)")
+    preferences: list[dict[str, Any]] = Field(default_factory=list, description="The 'About you' answers")
 
 
 # ------------------------------------------------------------------ topics
@@ -271,6 +275,12 @@ class AccountSummary(BaseModel):
     effective_question_limit: int | None = Field(description="Limit in force (own or default); null = not limited")
     questions_today: int = Field(description="Answered questions today (UTC)")
     created_at: datetime
+    first_name: str | None = Field(None, description="null = no profile (service accounts, older accounts)")
+    last_name: str | None = None
+    occupation: str | None = None
+    occupation_other: str | None = None
+    organization: str | None = None
+    country: str | None = None
 
 
 class AdminRun(BaseModel):
