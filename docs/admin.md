@@ -12,7 +12,7 @@ for, when to use it, and how the pieces fit together.
 | Page | Question it answers | You can |
 |---|---|---|
 | **Overview** | How much do we spend, who uses what? | read cost, questions, accounts, assistants per month |
-| **Users** | Who is waiting, who is active? | activate accounts, change plans, disable, reset passwords |
+| **Users** | Who is waiting, who is active? | activate accounts, change plans, questions per day, deactivate / reactivate, reset passwords |
 | **Guardrails** | Which protections fired, for whom, why? | filter by kind and period, see the latest events |
 | **Quality** | Are the answers good — and getting better or worse? | read eval / judge / drift scores, turn 👍/👎 answers into test cases |
 | **Settings** | What are the limits, models, prompts right now? | change them live, save as draft, import / export, roll back |

@@ -11,6 +11,9 @@ signup_plan: none
 # Plan in force when a paid subscription expires (plan_expires_at in the past)
 # or a user's plan name is unknown. 'none' = can log in, cannot run agents.
 lapsed_plan: none
+# Questions per account per day, all assistants together (resets 00:00 UTC). An admin can give one account
+# another limit (Admin → Users → ⋯ → Daily questions). Admins and service accounts are not limited.
+default_daily_questions: 20
 
 plans:
   none:

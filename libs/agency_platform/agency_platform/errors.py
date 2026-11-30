@@ -35,6 +35,14 @@ class SubscriptionRequiredError(ForbiddenError):
     code = "SUBSCRIPTION_REQUIRED"
 
 
+class AccountDisabledError(ForbiddenError):
+    """Right password, but an admin has deactivated the account (only said after the password is verified)."""
+    code = "ACCOUNT_DISABLED"
+
+    def __init__(self, message: str = "An admin has deactivated this account.", **details: object) -> None:
+        super().__init__(message, **details)
+
+
 class NotFoundError(AppError):
     status_code = 404
     code = "NOT_FOUND"

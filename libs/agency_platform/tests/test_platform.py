@@ -145,6 +145,24 @@ async def test_usage_meter_and_quotas():
         await meter.check_topic_quota("u2", "ev_research", free)
 
 
+async def test_daily_question_limit_counts_every_assistant():
+    from agency_platform.auth.deps import question_limit
+    plans = ParamFile(ROOT / "config" / "plans.yaml", PlansFile).get()
+    assert plans.default_daily_questions == 20
+    meter = UsageMeter(fakeredis.aioredis.FakeRedis(decode_responses=True))
+    await meter.check_question_quota("u3", None)              # not limited
+    await meter.count_topic_request("u3", "ev_research")
+    await meter.count_topic_request("u3", "product_finder")
+    assert await meter.questions_today("u3") == 2
+    await meter.check_question_quota("u3", 3)
+    await meter.count_topic_request("u3", "finance")
+    with pytest.raises(QuotaExceededError) as exc:
+        await meter.check_question_quota("u3", 3)
+    assert exc.value.details["question_limit"] == 3 and exc.value.retry_after_s > 0
+    assert question_limit("admin", 5) is None and question_limit("service", None) is None
+    assert question_limit("user", 5) == 5
+
+
 async def test_rate_limiter():
     rl = RateLimiter(fakeredis.aioredis.FakeRedis(decode_responses=True))
     for _ in range(3):

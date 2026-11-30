@@ -19,7 +19,7 @@ from agency_platform.auth.passwords import hash_password, verify_password
 from agency_platform.cache import rkey
 from agency_platform.config.registry import plans
 from agency_platform.db import Database
-from agency_platform.errors import ConflictError, UnauthorizedError
+from agency_platform.errors import AccountDisabledError, ConflictError, UnauthorizedError
 
 _CACHE_TTL_S = 60
 _ER_DUP_ENTRY = 1062
@@ -33,6 +33,7 @@ class Account:
     plan: str
     plan_expires_at: datetime | None
     is_active: bool
+    daily_question_limit: int | None = None   # None = default_daily_questions from plans.yaml
 
     @property
     def effective_plan(self) -> str:
@@ -47,6 +48,7 @@ def _row_to_account(row: dict[str, Any]) -> Account:
         plan=row["plan"],
         plan_expires_at=row["plan_expires_at"],
         is_active=bool(row["is_active"]),
+        daily_question_limit=row.get("daily_question_limit"),
     )
 
 
@@ -55,7 +57,7 @@ def canonical_uuid(value: str) -> str:
     return str(uuid.UUID(value))
 
 
-_ACCOUNT_COLS = "id, email, role, plan, plan_expires_at, is_active"
+_ACCOUNT_COLS = "id, email, role, plan, plan_expires_at, is_active, daily_question_limit"
 
 
 class AccountRepository:
@@ -81,8 +83,10 @@ class AccountRepository:
             f"SELECT {_ACCOUNT_COLS}, hashed_password FROM users WHERE email = %s", (email.lower(),)
         )
         ok = await verify_password(password, row["hashed_password"] if row else None)
-        if not ok or row is None or not row["is_active"]:
+        if not ok or row is None:
             raise UnauthorizedError("Invalid email or password")
+        if not row["is_active"]:  # told only to someone who knows the password
+            raise AccountDisabledError()
         return _row_to_account(row)
 
     async def get(self, user_id: str) -> Account | None:
@@ -118,8 +122,17 @@ class AccountRepository:
     async def set_role(self, user_id: str, role: str) -> None:
         await self._db.execute("UPDATE users SET role = %s WHERE id = %s", (role, canonical_uuid(user_id)))
 
-    async def set_active(self, user_id: str, active: bool) -> None:
-        await self._db.execute("UPDATE users SET is_active = %s WHERE id = %s", (active, canonical_uuid(user_id)))
+    async def set_active(self, user_id: str, active: bool) -> bool:
+        """False = no such user."""
+        return bool(await self._db.execute(
+            "UPDATE users SET is_active = %s WHERE id = %s", (active, canonical_uuid(user_id))
+        ))
+
+    async def set_question_limit(self, user_id: str, limit: int | None) -> bool:
+        """Daily questions for this account; None = back to the default. False = no such user."""
+        return bool(await self._db.execute(
+            "UPDATE users SET daily_question_limit = %s WHERE id = %s", (limit, canonical_uuid(user_id))
+        ))
 
     # ---- data subject rights (GDPR-style) ----------------------------------
     async def export(self, user_id: str) -> dict:

@@ -128,6 +128,7 @@ class TopicRunner:
             user.require_topic(self.topic)
             plan = user.plan_config
             await self._limiter.hit(f"user:{user.id}", plan.requests_per_minute, 60)
+            await self._meter.check_question_quota(user.id, user.question_limit)
             await self._meter.check_daily_quota(user.id, user.plan, plan)
             await self._meter.check_topic_quota(user.id, self.topic, plan)
             await self._meter.check_topic_tokens(user.id, self.topic, plan)

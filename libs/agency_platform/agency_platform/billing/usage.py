@@ -4,7 +4,8 @@ Who writes what:
   * model gateway -> record_llm_usage(): real provider token counts + cost,
     per user/day and per run (request_id). It is the only component that sees
     every LLM call regardless of agent framework, so it is the source of truth.
-  * topic runner  -> check_*() before a run, count_topic_request() after it.
+  * topic runner  -> check_*() before a run, count_topic_request() after it
+    (per topic + the account's daily question total).
 
 Everything is also broken down per topic (user x topic x day), because users
 see -- and are billed for -- tokens and cost per assistant.
@@ -83,6 +84,10 @@ class UsageMeter:
         return rkey(f"usage:req:{topic}:{user_id}:{_today()}")
 
     @staticmethod
+    def _questions_key(user_id: str) -> str:
+        return rkey(f"usage:q:{user_id}:{_today()}")
+
+    @staticmethod
     def _per_topic_key(user_id: str) -> str:
         return rkey(f"usage:topic:{user_id}:{_today()}")
 
@@ -150,6 +155,10 @@ class UsageMeter:
                 entry["llm_calls"] = int(value)
         return out
 
+    async def questions_today(self, user_id: str) -> int:
+        """Answered questions today (UTC), all assistants together."""
+        return int(await self._r.get(self._questions_key(user_id)) or 0)
+
     async def topic_tokens_today(self, user_id: str, topic: str) -> int:
         return int(await self._r.hget(self._per_topic_key(user_id), f"{topic}:tok") or 0)
 
@@ -177,6 +186,19 @@ class UsageMeter:
                 topic=topic,
             )
 
+    async def check_question_quota(self, user_id: str, limit: int | None) -> None:
+        """The account's daily question limit (Admin → Users; default in plans.yaml). None = not limited."""
+        if limit is None:
+            return
+        used = await self.questions_today(user_id)
+        if used >= limit:
+            raise QuotaExceededError(
+                f"You've used your {limit} questions for today. New questions are possible after 00:00 UTC.",
+                retry_after_s=_seconds_to_midnight(),
+                questions_used=used,
+                question_limit=limit,
+            )
+
     async def check_topic_tokens(self, user_id: str, topic: str, plan: PlanConfig) -> None:
         limit = plan.topic_token_limit(topic)
         if limit is None:
@@ -190,10 +212,13 @@ class UsageMeter:
             )
 
     async def count_topic_request(self, user_id: str, topic: str) -> None:
-        key = self._topic_req_key(user_id, topic)
+        """One answered question: per topic and in the account's daily total."""
+        key, total = self._topic_req_key(user_id, topic), self._questions_key(user_id)
         async with self._r.pipeline(transaction=True) as p:
             p.incr(key)
             p.expire(key, _DAY_TTL_S)
+            p.incr(total)
+            p.expire(total, _DAY_TTL_S)
             await p.execute()
 
 

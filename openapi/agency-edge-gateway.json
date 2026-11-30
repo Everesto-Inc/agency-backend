@@ -80,6 +80,30 @@
             "title": "Created At",
             "type": "string"
           },
+          "daily_question_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This account's own limit; null = the default",
+            "title": "Daily Question Limit"
+          },
+          "effective_question_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Limit in force (own or default); null = not limited",
+            "title": "Effective Question Limit"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -89,6 +113,7 @@
             "type": "string"
           },
           "is_active": {
+            "description": "false = deactivated by an admin (can't sign in)",
             "title": "Is Active",
             "type": "boolean"
           },
@@ -109,6 +134,11 @@
             ],
             "title": "Plan Expires At"
           },
+          "questions_today": {
+            "description": "Answered questions today (UTC)",
+            "title": "Questions Today",
+            "type": "integer"
+          },
           "role": {
             "title": "Role",
             "type": "string"
@@ -121,6 +151,9 @@
           "plan",
           "plan_expires_at",
           "is_active",
+          "daily_question_limit",
+          "effective_question_limit",
+          "questions_today",
           "created_at"
         ],
         "title": "AccountSummary",
@@ -2492,6 +2525,18 @@
       },
       "Me": {
         "properties": {
+          "daily_question_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Questions per day, all assistants together; null = not limited",
+            "title": "Daily Question Limit"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -2520,6 +2565,12 @@
           "plan_display_name": {
             "title": "Plan Display Name",
             "type": "string"
+          },
+          "questions_today": {
+            "default": 0,
+            "description": "Answered questions today (UTC)",
+            "title": "Questions Today",
+            "type": "integer"
           },
           "role": {
             "enum": [
@@ -3094,6 +3145,29 @@
           "updated_at"
         ],
         "title": "PreferenceOut",
+        "type": "object"
+      },
+      "QuestionLimit": {
+        "properties": {
+          "daily_question_limit": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Questions per day for this account; null = back to the default",
+            "title": "Daily Question Limit"
+          }
+        },
+        "required": [
+          "daily_question_limit"
+        ],
+        "title": "QuestionLimit",
         "type": "object"
       },
       "QuestionOut": {
@@ -8967,7 +9041,90 @@
     },
     "/api/v1/admin/users/{user_id}/disable": {
       "post": {
+        "description": "They are signed out everywhere; signing in shows \"An admin has deactivated this account\".",
         "operationId": "disable_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad request (e.g. unknown topic, malformed input)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authenticated but not allowed (code SUBSCRIPTION_REQUIRED: the plan doesn't include this topic; FORBIDDEN: admin only)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error: details.errors lists the offending fields"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Deactivate a user and revoke their sessions",
+        "tags": [
+          "Admin: accounts & runs"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/enable": {
+      "post": {
+        "description": "They can sign in again with their old password; plan and question limit are unchanged.",
+        "operationId": "enable_user",
         "parameters": [
           {
             "in": "path",
@@ -9004,6 +9161,16 @@
             },
             "description": "Authenticated but not allowed (code SUBSCRIPTION_REQUIRED: the plan doesn't include this topic; FORBIDDEN: admin only)"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9020,7 +9187,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "Disable a user and revoke their sessions",
+        "summary": "Reactivate a deactivated user",
         "tags": [
           "Admin: accounts & runs"
         ]
@@ -9201,6 +9368,88 @@
           }
         ],
         "summary": "Change a user's plan",
+        "tags": [
+          "Admin: accounts & runs"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/question-limit": {
+      "put": {
+        "description": "All assistants together, resets 00:00 UTC. Takes effect on the user's next question.",
+        "operationId": "set_question_limit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionLimit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Missing, invalid or expired access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authenticated but not allowed (code SUBSCRIPTION_REQUIRED: the plan doesn't include this topic; FORBIDDEN: admin only)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Validation error: details.errors lists the offending fields"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "summary": "Set a user's daily question limit",
         "tags": [
           "Admin: accounts & runs"
         ]
@@ -9515,6 +9764,16 @@
             },
             "description": "Missing, invalid or expired access token"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authenticated but not allowed (code SUBSCRIPTION_REQUIRED: the plan doesn't include this topic; FORBIDDEN: admin only)"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -9673,7 +9932,7 @@
             "BearerAuth": []
           }
         ],
-        "summary": "My account and plan",
+        "summary": "My account, plan and questions left today",
         "tags": [
           "Account"
         ]
@@ -9787,7 +10046,7 @@
     },
     "/api/v1/auth/refresh": {
       "post": {
-        "description": "Refresh tokens are single-use. Re-using an old one revokes the whole session (theft detection).",
+        "description": "Refresh tokens are single-use. Re-using an old one revokes the whole session (theft detection).\nA deactivated account gets 403 ACCOUNT_DISABLED (and loses every session).",
         "operationId": "refresh_tokens",
         "requestBody": {
           "content": {
@@ -9819,6 +10078,16 @@
               }
             },
             "description": "Missing, invalid or expired access token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Authenticated but not allowed (code SUBSCRIPTION_REQUIRED: the plan doesn't include this topic; FORBIDDEN: admin only)"
           },
           "422": {
             "content": {

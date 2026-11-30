@@ -30,7 +30,25 @@ sequenceDiagram
 | Anyone | `/docs`, `/health`, register, log in |
 | Account on plan `none` | log in, `GET /auth/me`, change own password — nothing that costs |
 | Activated account | chat + topics of its plan, within its quotas |
-| Admin (`role=admin`, plan `pro`) | everything + `/api/v1/admin/…` (activate, reset passwords, disable, usage, quality) |
+| Admin (`role=admin`, plan `pro`) | everything + `/api/v1/admin/…` (activate, reset passwords, deactivate, usage, quality) |
+
+### Account lifecycle and the daily question limit
+
+| State | How it gets there | What the user sees |
+|---|---|---|
+| waiting (`plan = none`) | registers | *Waiting for activation* — signed in, can't ask |
+| active | admin: `PUT /admin/users/{id}/plan` | the assistants |
+| deactivated (`is_active = false`) | admin: `POST /admin/users/{id}/disable` (sessions revoked) | sign-in → 403 `ACCOUNT_DISABLED` *"An admin has deactivated this account"* — only after the right password, so it reveals nothing to a stranger. An open session ends at its next refresh with the same message |
+| active again | admin: `POST /admin/users/{id}/enable` | signs in with the old password; plan and limit unchanged |
+
+**Daily questions** — every account may ask `default_daily_questions` (config/plans.yaml, **20**) questions a day,
+all assistants together, reset 00:00 UTC. An admin sets another number per account with
+`PUT /admin/users/{id}/question-limit {"daily_question_limit": 50}` (`null` = back to the default; column
+`users.daily_question_limit`). Admins and service accounts are not limited. Enforced in every topic service's
+preflight (`UsageMeter.check_question_quota`, Redis counter `usage:q:<user>:<day>`, counted when an answer succeeds) —
+so calling a topic's own `/run` doesn't get around it. Over the limit → 429 `QUOTA_EXCEEDED`. `GET /auth/me` returns
+`daily_question_limit` + `questions_today`; the web app shows "12 of 20 questions left today". The plan's own per-topic
+limits (e.g. free: 5 EV research runs) still apply on top.
 
 ## Admins are data-driven (Infisical → Sync)
 

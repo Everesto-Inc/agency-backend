@@ -35,7 +35,8 @@ Kubernetes Secret → environment of the pods. Nothing secret is ever in git.
 | Model provider problems | `GET /api/v1/admin/metrics/models` (error rate, fallbacks, p95) |
 | Quality dropping? | `GET /api/v1/admin/quality` (offline evals, online judge, drift) |
 | Look at Redis | [redis.everesto.live](https://redis.everesto.live) |
-| Disable a user | `POST /api/v1/admin/users/{id}/disable` (sessions revoked) |
+| Deactivate / reactivate a user | `POST /api/v1/admin/users/{id}/disable` (sessions revoked) · `…/enable` — or Admin → Users |
+| Change a user's questions per day | Admin → Users → ⋯ → Daily questions (default 20: `default_daily_questions` in config/plans.yaml) |
 
 ## Alerts
 

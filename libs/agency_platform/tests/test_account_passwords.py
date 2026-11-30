@@ -50,3 +50,37 @@ async def test_a_stored_value_that_is_not_a_hash_never_logs_in_and_never_crashes
     from agency_platform.auth.passwords import verify_password
     assert await verify_password("anything", "!") is False
     assert await verify_password("anything", None) is False
+
+
+class RowDb(FakeDb):
+    def __init__(self, row) -> None:
+        super().__init__()
+        self.row = row
+
+    async def fetchrow(self, sql, params=None):
+        return self.row
+
+
+async def test_deactivated_account_is_told_so_only_with_the_right_password():
+    import pytest
+
+    from agency_platform.auth.passwords import hash_password
+    from agency_platform.errors import AccountDisabledError, UnauthorizedError
+    row = {"id": UID, "email": "a@b.c", "role": "user", "plan": "free", "plan_expires_at": None, "is_active": 0,
+           "daily_question_limit": None, "hashed_password": await hash_password("right-password")}
+    repo = AccountRepository(RowDb(row))
+    with pytest.raises(UnauthorizedError):          # wrong password: the generic answer, nothing revealed
+        await repo.authenticate("a@b.c", "wrong-password")
+    with pytest.raises(AccountDisabledError):        # right password: "an admin has deactivated this account"
+        await repo.authenticate("a@b.c", "right-password")
+    row["is_active"], row["daily_question_limit"] = 1, 7
+    account = await repo.authenticate("a@b.c", "right-password")
+    assert account.is_active and account.daily_question_limit == 7
+
+
+async def test_set_active_and_question_limit_report_unknown_users():
+    db = FakeDb()
+    repo = AccountRepository(db)
+    assert await repo.set_active(UID, False) is True and db.calls[0][1] == (False, UID)
+    assert await repo.set_question_limit(UID, None) is True and db.calls[1][1] == (None, UID)
+    assert await AccountRepository(FakeDb(matched=0)).set_question_limit(UID, 5) is False

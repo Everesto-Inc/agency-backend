@@ -33,6 +33,9 @@ class PlanConfig(BaseModel):
 class PlansFile(BaseModel):
     signup_plan: str
     lapsed_plan: str = Field(description="Effective plan when a paid subscription has expired")
+    default_daily_questions: int = Field(
+        20, ge=0, description="Questions per account per day (all assistants together) unless an admin sets another "
+                              "limit for that account; admins and service accounts are not limited")
     plans: dict[str, PlanConfig]
 
     @model_validator(mode="after")

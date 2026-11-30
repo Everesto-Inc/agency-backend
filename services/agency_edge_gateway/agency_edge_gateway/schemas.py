@@ -23,6 +23,8 @@ class Me(BaseModel):
     plan_display_name: str
     entitled_topics: list[str] = Field(..., description="Topics this plan includes ('*' = all)")
     max_model_tier: str = Field(..., description="Highest model tier this plan may use")
+    daily_question_limit: int | None = Field(None, description="Questions per day, all assistants together; null = not limited")
+    questions_today: int = Field(0, description="Answered questions today (UTC)")
 
 
 class AccountExport(BaseModel):
@@ -264,7 +266,10 @@ class AccountSummary(BaseModel):
     role: str
     plan: str = Field(description="'none' = waiting for activation by an admin")
     plan_expires_at: datetime | None
-    is_active: bool
+    is_active: bool = Field(description="false = deactivated by an admin (can't sign in)")
+    daily_question_limit: int | None = Field(description="This account's own limit; null = the default")
+    effective_question_limit: int | None = Field(description="Limit in force (own or default); null = not limited")
+    questions_today: int = Field(description="Answered questions today (UTC)")
     created_at: datetime
 
 

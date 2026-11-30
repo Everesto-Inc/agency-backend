@@ -11,12 +11,12 @@ from agency_platform.auth.accounts import AccountRepository, RefreshTokenStore
 from agency_platform.auth.deps import CurrentUser, get_account_directory, get_token_service
 from agency_platform.auth.passwords import MAX_PASSWORD_BYTES
 from agency_platform.auth.tokens import TokenService
-from agency_platform.billing.usage import RateLimiter
+from agency_platform.billing.usage import RateLimiter, UsageMeter
 from agency_platform.cache import get_redis
 from agency_platform.config.registry import plans
 from agency_platform.config.settings import get_settings
 from agency_platform.db import get_db
-from agency_platform.errors import UnauthorizedError
+from agency_platform.errors import AccountDisabledError, UnauthorizedError
 from agency_platform.service import client_ip, openapi
 
 router = APIRouter()
@@ -98,27 +98,35 @@ async def register(body: Credentials, request: Request, repo: Accounts, tokens: 
 
 
 @router.post("/login", response_model=TokenPair, tags=AUTH, summary="Log in",
-             responses=openapi.errors(401, 422, 429))
+             responses=openapi.errors(401, 403, 422, 429))
 async def login(body: LoginBody, request: Request, repo: Accounts, tokens: Tokens, refresh: Refresh, rl: Limiter):
     s = get_settings()
     ip = client_ip(request, s.trusted_proxy_count, s.client_ip_header)
     email_key = f"login:email:{body.email.lower()}"
     await rl.hit(f"login:ip:{ip}", 30, _LOGIN_WINDOW_S)
     await rl.hit(email_key, 10, _LOGIN_WINDOW_S)  # brute-force guard per account
-    account = await repo.authenticate(body.email, body.password)
+    try:
+        account = await repo.authenticate(body.email, body.password)
+    except AccountDisabledError:
+        await rl.reset(email_key, _LOGIN_WINDOW_S)   # right password: not a brute-force attempt
+        raise
     await rl.reset(email_key, _LOGIN_WINDOW_S)
     return await _pair(account.id, account.email, account.role, account.effective_plan, tokens, refresh)
 
 
 @router.post("/refresh", response_model=TokenPair, tags=AUTH, summary="Get a new token pair",
-             responses=openapi.errors(401, 422))
+             responses=openapi.errors(401, 403, 422))
 async def refresh_tokens(body: RefreshBody, tokens: Tokens, refresh: Refresh):
-    """Refresh tokens are single-use. Re-using an old one revokes the whole session (theft detection)."""
+    """Refresh tokens are single-use. Re-using an old one revokes the whole session (theft detection).
+    A deactivated account gets 403 ACCOUNT_DISABLED (and loses every session)."""
     user_id, new_refresh = await refresh.rotate(body.refresh_token)
     account = await get_account_directory().get(user_id)
-    if account is None or not account.is_active:
+    if account is None:
         await refresh.revoke_all(user_id)
-        raise UnauthorizedError("Account disabled")
+        raise UnauthorizedError("Account not found")
+    if not account.is_active:  # the app shows "an admin has deactivated this account"
+        await refresh.revoke_all(user_id)
+        raise AccountDisabledError()
     return TokenPair(
         access_token=tokens.issue_access(account.id, account.email, account.role),
         refresh_token=new_refresh,
@@ -133,10 +141,12 @@ async def logout(body: RefreshBody, refresh: Refresh) -> None:
     await refresh.revoke(body.refresh_token)
 
 
-@router.get("/me", tags=ACCOUNT, summary="My account and plan", responses=openapi.AUTHED)
+@router.get("/me", tags=ACCOUNT, summary="My account, plan and questions left today", responses=openapi.AUTHED)
 async def me(user: CurrentUser) -> Me:
     plan = user.plan_config
     return Me(
+        daily_question_limit=user.question_limit,
+        questions_today=await UsageMeter(get_redis()).questions_today(user.id),
         id=user.id,
         email=user.email,
         role=user.role,

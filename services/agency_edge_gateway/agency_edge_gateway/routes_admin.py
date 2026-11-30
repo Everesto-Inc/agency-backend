@@ -27,8 +27,10 @@ from agency_edge_gateway.schemas import (
     UserUsageDetail,
 )
 from agency_platform.auth.accounts import AccountRepository, RefreshTokenStore
-from agency_platform.auth.deps import AdminUser, get_account_directory
+from agency_platform.auth.deps import AdminUser, get_account_directory, question_limit
 from agency_platform.auth.passwords import MAX_PASSWORD_BYTES
+from agency_platform.billing.usage import UsageMeter
+from agency_platform.cache import get_redis
 from agency_platform.config.registry import plans
 from agency_platform.config.settings import get_settings
 from agency_platform.db import get_db
@@ -232,7 +234,15 @@ async def list_users(
 ) -> list[AccountSummary]:
     """Activate an account with PUT /users/{user_id}/plan."""
     rows = await AccountRepository(get_db()).list_accounts(plan, limit)
-    return [AccountSummary(**{**r, "is_active": bool(r["is_active"])}) for r in rows]
+    meter = UsageMeter(get_redis())
+    return [
+        AccountSummary(
+            **{**r, "is_active": bool(r["is_active"])},
+            effective_question_limit=question_limit(r["role"], r["daily_question_limit"]),
+            questions_today=await meter.questions_today(r["id"]),
+        )
+        for r in rows
+    ]
 
 
 class PasswordReset(BaseModel):
@@ -255,10 +265,37 @@ async def reset_password(user_id: uuid.UUID, body: PasswordReset, _: AdminUser) 
 
 
 @admin_router.post("/users/{user_id}/disable", status_code=204, tags=ACCOUNTS,
-                   summary="Disable a user and revoke their sessions")
-async def disable_user(user_id: uuid.UUID, _: AdminUser) -> None:
-    await AccountRepository(get_db()).set_active(str(user_id), False)
+                   summary="Deactivate a user and revoke their sessions", responses=openapi.errors(400, 404))
+async def disable_user(user_id: uuid.UUID, admin: AdminUser) -> None:
+    """They are signed out everywhere; signing in shows "An admin has deactivated this account"."""
+    if str(user_id) == admin.id:
+        raise BadRequestError("You can't deactivate your own account")
+    if not await AccountRepository(get_db()).set_active(str(user_id), False):
+        raise NotFoundError("User not found")
     await RefreshTokenStore(get_db(), get_settings().refresh_token_ttl_days).revoke_all(str(user_id))
+    await get_account_directory().invalidate(str(user_id))
+
+
+@admin_router.post("/users/{user_id}/enable", status_code=204, tags=ACCOUNTS,
+                   summary="Reactivate a deactivated user", responses=openapi.errors(404))
+async def enable_user(user_id: uuid.UUID, _: AdminUser) -> None:
+    """They can sign in again with their old password; plan and question limit are unchanged."""
+    if not await AccountRepository(get_db()).set_active(str(user_id), True):
+        raise NotFoundError("User not found")
+    await get_account_directory().invalidate(str(user_id))
+
+
+class QuestionLimit(BaseModel):
+    daily_question_limit: int | None = Field(
+        ..., ge=0, le=10_000, description="Questions per day for this account; null = back to the default")
+
+
+@admin_router.put("/users/{user_id}/question-limit", status_code=204, tags=ACCOUNTS,
+                  summary="Set a user's daily question limit", responses=openapi.errors(404, 422))
+async def set_question_limit(user_id: uuid.UUID, body: QuestionLimit, _: AdminUser) -> None:
+    """All assistants together, resets 00:00 UTC. Takes effect on the user's next question."""
+    if not await AccountRepository(get_db()).set_question_limit(str(user_id), body.daily_question_limit):
+        raise NotFoundError("User not found")
     await get_account_directory().invalidate(str(user_id))
 
 

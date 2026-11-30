@@ -25,6 +25,7 @@ class AuthenticatedUser:
     email: str
     role: str
     plan: str  # effective plan (expired subscriptions already downgraded)
+    question_limit: int | None = None  # questions per day, all assistants together; None = not limited
 
     @property
     def plan_config(self) -> PlanConfig:
@@ -60,7 +61,15 @@ async def authenticate_token(
     if account is None or not account.is_active:
         raise UnauthorizedError("Account not found or disabled")
     user_id_var.set(account.id)
-    return AuthenticatedUser(id=account.id, email=account.email, role=account.role, plan=account.effective_plan)
+    return AuthenticatedUser(id=account.id, email=account.email, role=account.role, plan=account.effective_plan,
+                             question_limit=question_limit(account.role, account.daily_question_limit))
+
+
+def question_limit(role: str, own_limit: int | None) -> int | None:
+    """Admins and service accounts (evals, smoke tests) are not limited; everyone else: their own limit or the default."""
+    if role in ("admin", "service"):
+        return None
+    return own_limit if own_limit is not None else plans().default_daily_questions
 
 
 # Declared security scheme -> one "Authorize" button in Swagger UI. auto_error=False so a
