@@ -11,6 +11,9 @@
 | **model gateway** | The only service with the Gemini key. Picks the model tier, falls back, caches, redacts PII, records every call | Gemini, MySQL (`llm_calls`, `usage_daily`), Redis (live quotas) |
 | **quality worker** | Jobs: offline evals + gate, online LLM-judge, drift, data retention, smoke test | the APIs above, MySQL |
 
+Besides these six services, **nine jobs** run in the cluster (database migrations, built-in accounts, quality
+checks, data retention, EV data): what each does, when, and how to operate them is in [Jobs & schedules](jobs.md).
+
 **Why one service per topic?** CrewAI (+ crawl4ai) and AutoGen pull in conflicting dependencies, and each
 topic should be deployable and scalable on its own. Everything they have in common lives in the shared
 library `libs/agency_platform`, so a new topic gets auth, quotas, tracking and streaming for free.

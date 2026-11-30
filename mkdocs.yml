@@ -6,6 +6,7 @@ nav:
   - Start here: index.md
   - Run it locally: getting-started.md
   - Architecture: architecture.md
+  - Jobs & schedules: jobs.md
   - Plan — one company, many agents: plan.md
   - AI systems:
       - EV Helper: systems/ev.md
