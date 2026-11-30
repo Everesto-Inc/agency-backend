@@ -3,6 +3,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Path, Query, Request
 
+from agency_edge_gateway.routes_images import image_store
+from agency_edge_gateway.schemas import Conversation, ConversationMessage, ConversationSummary, ConversationUpdate, SentPicture
 from agency_platform.agents.schemas import SESSION_ID_PATTERN, FeedbackBody
 from agency_platform.agents.sessions import SessionStore
 from agency_platform.auth.deps import CurrentUser
@@ -13,8 +15,6 @@ from agency_platform.observability.metrics import FEEDBACK
 from agency_platform.repositories import ConversationRepository, RunRepository
 from agency_platform.service import openapi
 from agency_platform.tools.vision import question_only
-from edge_gateway.routes_images import image_store
-from edge_gateway.schemas import Conversation, ConversationMessage, ConversationSummary, ConversationUpdate, SentPicture
 
 conversations_router = APIRouter(tags=["Conversations"], responses=openapi.AUTHED)
 

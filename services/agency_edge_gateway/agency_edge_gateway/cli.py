@@ -1,4 +1,4 @@
-"""Ops CLI (run inside the edge container: docker compose run --rm -it edge-gateway python -m edge_gateway.cli ...).
+"""Ops CLI (run inside the edge container: docker compose run --rm -it edge-gateway python -m agency_edge_gateway.cli ...).
 
     create-admin admin@example.com              # password from ADMIN_PASSWORD or prompt (idempotent)
     set-plan <user-email> pro

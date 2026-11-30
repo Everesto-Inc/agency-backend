@@ -16,13 +16,13 @@ from typing import Any
 from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import BaseModel, Field
 
+from agency_edge_gateway.skills_github import fetch_skill, get_json, parse_github_url
 from agency_platform.auth.deps import AdminUser
 from agency_platform.config.registry import skills_config, topics
 from agency_platform.db import get_db
 from agency_platform.errors import BadRequestError, NotFoundError
 from agency_platform.repositories import SkillRepository
 from agency_platform.service import openapi
-from edge_gateway.skills_github import fetch_skill, get_json, parse_github_url
 
 skills_router = APIRouter(tags=["Admin: skills"], responses=openapi.ADMIN)
 SkillName = Path(pattern=r"^[a-z0-9][a-z0-9-]{1,62}$")

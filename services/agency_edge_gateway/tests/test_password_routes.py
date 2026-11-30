@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agency_edge_gateway import routes_admin
+from agency_edge_gateway.routes_auth import PasswordChange, change_password
 from agency_platform.errors import NotFoundError, UnauthorizedError
-from edge_gateway import routes_admin
-from edge_gateway.routes_auth import PasswordChange, change_password
 
 UID = uuid.UUID("6f1c2c1e-3b9d-4a51-9a52-0b5a4c1d2e3f")
 

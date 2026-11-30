@@ -1,9 +1,9 @@
 import httpx
 import pytest
 
+from agency_edge_gateway.skills_github import SkillInstallError, classify, fetch_skill, parse_github_url, screen
+from agency_edge_gateway.topic_router import choose_topic, picked_skills, skills_lines
 from agency_platform.skills import SkillRef
-from edge_gateway.skills_github import SkillInstallError, classify, fetch_skill, parse_github_url, screen
-from edge_gateway.topic_router import choose_topic, picked_skills, skills_lines
 
 SKILL = """---
 name: stock-analysis

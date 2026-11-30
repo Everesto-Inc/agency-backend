@@ -9,6 +9,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
+from agency_edge_gateway import dashboard
+from agency_edge_gateway.schemas import MONTH_PATTERN, AdminDashboard, MonthsResponse, UserDashboard
 from agency_platform.auth.accounts import AccountRepository
 from agency_platform.auth.deps import AdminUser, CurrentUser
 from agency_platform.billing.usage import UsageMeter
@@ -16,8 +18,6 @@ from agency_platform.cache import get_redis
 from agency_platform.db import get_db
 from agency_platform.errors import NotFoundError
 from agency_platform.service import openapi
-from edge_gateway import dashboard
-from edge_gateway.schemas import MONTH_PATTERN, AdminDashboard, MonthsResponse, UserDashboard
 
 Month = Annotated[
     str | None,

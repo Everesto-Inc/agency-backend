@@ -33,7 +33,7 @@ The edge gateway has `routes_*.py` (thin HTTP layer), `schemas.py` (response mod
 
 ## Add an endpoint (example: edge gateway)
 
-1. Response model in `edge_gateway/schemas.py`.
+1. Response model in `agency_edge_gateway/schemas.py`.
 2. Data access: a method on a repository in `libs/agency_platform/.../repositories/` (with a test; SQL that
    touches MySQL also goes into `tests/test_mysql_integration.py`).
 3. Route in the right `routes_*.py`, e.g.:

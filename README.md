@@ -57,7 +57,7 @@ a shared platform:
 libs/agency_platform/       shared LLMOps library: settings, params, prompts, auth,
                             plans/quotas, model-gateway client, runner, security, observability
 services/model_gateway/     the one LLM router every framework talks to
-services/edge_gateway/      register/login/refresh, /chat auto-router, usage, admin analytics
+services/agency_edge_gateway/ register/login/refresh, /chat auto-router, usage, admin analytics
 services/topic_*/           one deployable per topic (own deps, own image, own scaling)
 services/quality_worker/    evals + LLM judge, regression gate, online judging, drift, retention, smoke (CronJobs/CI)
 config/                     PARAMETERS (hot-reloaded): models.yaml, plans.yaml, topics.yaml, privacy.yaml, evals.yaml, agents/*.yaml
@@ -177,7 +177,7 @@ python3 scripts/gen_secrets.py --env-file .env   # once: creates .env (internal 
 python3 scripts/gen_secrets.py --check .env      # what's set / missing (values hidden)
 
 docker compose up -d --build                     # mysql, redis, migrate, model-gateway, edge, 3 topics
-docker compose run --rm -it edge-gateway python -m edge_gateway.cli create-admin you@example.com
+docker compose run --rm -it edge-gateway python -m agency_edge_gateway.cli create-admin you@example.com
 docker compose exec model-gateway python -m model_gateway.models_check   # model ids + key valid?
 
 docker compose ps

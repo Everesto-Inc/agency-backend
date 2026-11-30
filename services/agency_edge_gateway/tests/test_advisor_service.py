@@ -4,10 +4,10 @@ from datetime import UTC, datetime
 import fakeredis.aioredis
 import pytest
 
+from agency_edge_gateway import advisor_service as svc
+from agency_edge_gateway import routes_advisor as ra
 from agency_platform.errors import BadRequestError, NotFoundError
 from agency_platform.repositories.preferences import Preference
-from edge_gateway import advisor_service as svc
-from edge_gateway import routes_advisor as ra
 
 NOW = datetime(2026, 11, 29, tzinfo=UTC)
 CARS = ([{"entity": f"m|s{i}", "name": f"SUV {i}", "body_type": "suv", "factory_country": "DE", "price_fr": 30000 + i,

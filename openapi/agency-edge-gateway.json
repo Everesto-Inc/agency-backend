@@ -143,7 +143,7 @@
             "type": "array"
           },
           "change": {
-            "$ref": "#/components/schemas/edge_gateway__schemas__Change"
+            "$ref": "#/components/schemas/agency_edge_gateway__schemas__Change"
           },
           "currency": {
             "const": "USD",
@@ -1304,7 +1304,7 @@
         "properties": {
           "changes": {
             "items": {
-              "$ref": "#/components/schemas/edge_gateway__routes_settings__Change"
+              "$ref": "#/components/schemas/agency_edge_gateway__routes_settings__Change"
             },
             "title": "Changes",
             "type": "array"
@@ -4656,7 +4656,7 @@
             "type": "array"
           },
           "change": {
-            "$ref": "#/components/schemas/edge_gateway__schemas__Change"
+            "$ref": "#/components/schemas/agency_edge_gateway__schemas__Change"
           },
           "currency": {
             "const": "USD",
@@ -4826,7 +4826,7 @@
         "title": "Version",
         "type": "object"
       },
-      "edge_gateway__routes_settings__Change": {
+      "agency_edge_gateway__routes_settings__Change": {
         "properties": {
           "draft": {
             "title": "Draft"
@@ -4845,7 +4845,7 @@
         "title": "Change",
         "type": "object"
       },
-      "edge_gateway__schemas__Change": {
+      "agency_edge_gateway__schemas__Change": {
         "description": "% change vs the previous month (null when the previous month was 0).",
         "properties": {
           "cost_usd_pct": {

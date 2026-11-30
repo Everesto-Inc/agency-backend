@@ -46,7 +46,7 @@ spec:
   owner: orchid
   system: orchid
   definition:
-    $text: ./openapi/edge-gateway.json
+    $text: ./openapi/agency-edge-gateway.json
 ---
 apiVersion: backstage.io/v1alpha1
 kind: API

@@ -1,8 +1,8 @@
 """Live (Redis) usage view shared by /usage/me and the dashboards."""
+from agency_edge_gateway.schemas import Today, TopicToday
 from agency_platform.billing.usage import UsageMeter
 from agency_platform.config.registry import topics
 from agency_platform.config.schemas import PlanConfig
-from edge_gateway.schemas import Today, TopicToday
 
 
 async def live_today(meter: UsageMeter, user_id: str, plan: PlanConfig) -> Today:

@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agency_edge_gateway import routes_data as rd
 from agency_platform.catalog import Fact, FactStatus, SourceKind
 from agency_platform.errors import NotFoundError
-from edge_gateway import routes_data as rd
 
 ADMIN = SimpleNamespace(id="a1", email="admin@example.com")
 NOW = datetime.now(UTC)

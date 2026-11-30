@@ -23,4 +23,4 @@ ignore = [
 "**/tests/**" = ["S", "E402", "E501"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["agency_platform", "model_gateway", "edge_gateway", "ev_research", "product_finder", "finance"]
+known-first-party = ["agency_platform", "model_gateway", "agency_edge_gateway", "ev_research", "product_finder", "finance"]

@@ -39,8 +39,8 @@ jobs:
         -Dsonar.test.inclusions=**/tests/**
       image: ghcr.io/everesto-inc/agency-edge-gateway
       build-args: |
-        SERVICE=edge_gateway
-        MODULE=edge_gateway.main:app
+        SERVICE=agency_edge_gateway
+        MODULE=agency_edge_gateway.main:app
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}   # only what Loop needs — never `inherit` (least privilege)
     permissions:

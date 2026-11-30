@@ -55,7 +55,7 @@ flowchart LR
 | S5 | **Guided advisor** (backend) | form schema, question picker from data, sessions, profile + demand writes, API on the gateway | S2, S4 | ✅ built (MySQL-tested) |
 | S6 | **Frontend** | advisor page, "About you" in Account, Admin → Data (review queue, facts per car, queue) — forms inside chat later | S4, S5 | ✅ built (agency-frontend) |
 | S7 | **EV → CrewAI** | CrewAI Flow for the steps, CrewAI agent for the tools, shared CrewAI bridge (EV + Product Finder); all EV tests pass | — | ✅ built |
-| S8 | **Gateway rename** `edge_gateway` → `agency_edge_gateway` | code, Kubernetes/gitops, ingress, CI, Backstage catalog, docs — one coordinated deploy | — | |
+| S8 | **Gateway rename** `edge_gateway` → `agency_edge_gateway` | code: package, API spec, CI, compose, docs, frontend types (Kubernetes names, secrets, client id stay `edge-gateway` / `edge` — renaming them deletes cluster objects for no visible gain) | — | ✅ built |
 | S9 | **Measure** | test sets (Product Finder, advisor), page-outcome stats, baselines | S5 | |
 
 Every segment: its own commits, tests green (unit + contract), docs updated, pushed only when asked.

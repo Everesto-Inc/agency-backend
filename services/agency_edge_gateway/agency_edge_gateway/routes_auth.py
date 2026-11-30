@@ -4,6 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from agency_edge_gateway.routes_images import image_store
+from agency_edge_gateway.schemas import AccountExport, Me, TokenPair
 from agency_platform.agents.sessions import SessionStore
 from agency_platform.auth.accounts import AccountRepository, RefreshTokenStore
 from agency_platform.auth.deps import CurrentUser, get_account_directory, get_token_service
@@ -16,8 +18,6 @@ from agency_platform.config.settings import get_settings
 from agency_platform.db import get_db
 from agency_platform.errors import UnauthorizedError
 from agency_platform.service import client_ip, openapi
-from edge_gateway.routes_images import image_store
-from edge_gateway.schemas import AccountExport, Me, TokenPair
 
 router = APIRouter()
 

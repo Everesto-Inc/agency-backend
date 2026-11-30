@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PACKAGES=(libs/agency_platform services/model_gateway services/edge_gateway services/topic_ev_research
+PACKAGES=(libs/agency_platform services/model_gateway services/agency_edge_gateway services/topic_ev_research
           services/topic_product_finder services/topic_finance services/quality_worker)
 PYTHON_VERSION=3.13
 ENV_ROOT="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/agency-venvs"

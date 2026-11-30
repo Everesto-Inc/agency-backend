@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from agency_edge_gateway import routes_images
 from agency_platform.errors import NotFoundError, RateLimitedError, SubscriptionRequiredError
 from agency_platform.tools.images import StoredImage
-from edge_gateway import routes_images
 
 WEB, UPLOAD = "a" * 64, "b" * 64
 REQ = SimpleNamespace(headers={})

@@ -81,7 +81,7 @@ services:
       retries: 10
 
   migrate:
-    build: { context: ., args: { SERVICE: edge_gateway, MODULE: "edge_gateway.main:app" } }
+    build: { context: ., args: { SERVICE: agency_edge_gateway, MODULE: "agency_edge_gateway.main:app" } }
     image: agency/edge-gateway:local
     command: ["python", "-m", "agency_platform.db.migrate", "/app/migrations"]
     environment:
@@ -182,9 +182,9 @@ services:
     # One-shot: the service account the quality jobs log in with (plan 'internal').
     #   docker compose --profile quality run --rm eval-user
     profiles: [quality]
-    build: { context: ., args: { SERVICE: edge_gateway, MODULE: "edge_gateway.main:app" } }
+    build: { context: ., args: { SERVICE: agency_edge_gateway, MODULE: "agency_edge_gateway.main:app" } }
     image: agency/edge-gateway:local
-    command: ["python", "-m", "edge_gateway.cli", "create-service-user", "${EVAL_USER_EMAIL:-evals@agency.internal}"]
+    command: ["python", "-m", "agency_edge_gateway.cli", "create-service-user", "${EVAL_USER_EMAIL:-evals@agency.internal}"]
     environment:
       <<: *common-env
       SERVICE_USER_PASSWORD: ${EVAL_USER_PASSWORD:?missing in .env (python3 scripts/gen_secrets.py --env-file .env)}

@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
+from agency_edge_gateway import schemas as s
+from agency_edge_gateway.usage_service import live_today
 from agency_platform.auth.accounts import Account
 from agency_platform.billing.usage import UsageMeter
 from agency_platform.config.registry import plans, topics
@@ -16,8 +18,6 @@ from agency_platform.db import Database
 from agency_platform.errors import BadRequestError
 from agency_platform.repositories import AdminMetrics, RunRepository, UsageRepository
 from agency_platform.repositories.usage import TOTAL_KEYS, total
-from edge_gateway import schemas as s
-from edge_gateway.usage_service import live_today
 
 PSEUDO_TOPICS = {"routing": "Topic routing (/chat)", "evals": "Quality evaluations"}
 _HISTORY_MONTHS = 36

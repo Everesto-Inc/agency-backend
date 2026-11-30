@@ -9,7 +9,7 @@ class QualitySettings(PlatformSettings):
     service_name: str = "quality-worker"
     edge_url: str = "http://edge-gateway:8000"
     # Service account (plan 'internal') used to run eval cases and own judge calls.
-    # Create it once: `python -m edge_gateway.cli create-service-user <email>`.
+    # Create it once: `python -m agency_edge_gateway.cli create-service-user <email>`.
     eval_user_email: str = "evals@agency.internal"
     eval_user_password: SecretStr | None = None
     evals_dir: Path = Path("evals")

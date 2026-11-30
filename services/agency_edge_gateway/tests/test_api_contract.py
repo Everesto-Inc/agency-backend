@@ -1,5 +1,5 @@
+from agency_edge_gateway.main import app
 from agency_platform.testing_openapi import assert_api_conventions
-from edge_gateway.main import app
 
 
 def test_edge_api_follows_conventions():

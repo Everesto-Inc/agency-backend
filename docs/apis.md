@@ -85,5 +85,5 @@ display names; month-over-month change in %.
 | Platform (admin) | `GET /admin/dashboard/months` → `GET /admin/dashboard?month=2026-11` |
 | One user (admin) | `GET /admin/dashboard/users/{user_id}?month=2026-11` |
 
-Typed client for the frontend: `npx openapi-typescript openapi/edge-gateway.json -o src/api/schema.d.ts`.
+Typed client for the frontend: `npx openapi-typescript openapi/agency-edge-gateway.json -o src/api/schema.d.ts`.
 

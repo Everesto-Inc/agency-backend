@@ -4,12 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
+from agency_edge_gateway import routes_chat
+from agency_edge_gateway import routes_conversations as rc
+from agency_edge_gateway.schemas import ConversationUpdate
 from agency_platform.errors import NotFoundError
 from agency_platform.tools.images import StoredImage
 from agency_platform.tools.vision import MARKER
-from edge_gateway import routes_chat
-from edge_gateway import routes_conversations as rc
-from edge_gateway.schemas import ConversationUpdate
 
 NOW = datetime.now(UTC)
 CONV = {"id": "abc", "title": "Range of the Ioniq 5?", "pinned": False, "turns": 2, "last_topic": "ev_research",

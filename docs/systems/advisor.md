@@ -66,7 +66,7 @@ shown with [change]; contradictions (low km but high fuel spend) are flagged, ne
 | question picker (entropy of the split × known-data coverage; useless options hidden) | `advisor/picker.py` | Strategy |
 | engine: start from the profile, next form, answers, skip, transparent shortlist | `advisor/engine.py` (pure, no I/O) | State |
 | candidates: catalogue + verified facts + official electricity price | `repositories/ev_candidates.py` | Repository (read model) |
-| I/O: session in Redis (24 h), profile, demand (once per session), look-ups for unknown values | `edge_gateway/advisor_service.py` | providers per domain (Open/Closed) |
+| I/O: session in Redis (24 h), profile, demand (once per session), look-ups for unknown values | `agency_edge_gateway/advisor_service.py` | providers per domain (Open/Closed) |
 
 ## API (on the gateway)
 

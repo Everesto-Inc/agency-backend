@@ -38,7 +38,7 @@ jobs:
           filters: |
             platform: ['libs/**', 'Dockerfile', 'config/**', 'prompts/**', 'migrations/**']
             model_gateway: ['services/model_gateway/**']
-            edge_gateway: ['services/edge_gateway/**']
+            agency_edge_gateway: ['services/agency_edge_gateway/**']
             topic_ev_research: ['services/topic_ev_research/**']
             topic_product_finder: ['services/topic_product_finder/**']
             topic_finance: ['services/topic_finance/**']
@@ -48,7 +48,7 @@ jobs:
                             'services/topic_*/**', 'services/model_gateway/**', 'evals/datasets/**']
       - id: pick
         run: |
-          all='["model_gateway","edge_gateway","topic_ev_research","topic_product_finder","topic_finance","quality_worker"]'
+          all='["model_gateway","agency_edge_gateway","topic_ev_research","topic_product_finder","topic_finance","quality_worker"]'
           if [ "${{ steps.filter.outputs.platform }}" = "true" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "services=$all" >> "$GITHUB_OUTPUT"
           else
@@ -80,7 +80,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [libs/agency_platform, services/model_gateway, services/edge_gateway,
+        package: [libs/agency_platform, services/model_gateway, services/agency_edge_gateway,
                   services/topic_ev_research, services/topic_product_finder, services/topic_finance,
                   services/quality_worker]
     steps:
@@ -169,7 +169,7 @@ jobs:
         run: |
           case "${{ matrix.service }}" in
             model_gateway)        echo "image=model-gateway module=model_gateway.main:app pw=false" ;;
-            edge_gateway)         echo "image=edge-gateway module=edge_gateway.main:app pw=false" ;;
+            agency_edge_gateway)         echo "image=edge-gateway module=agency_edge_gateway.main:app pw=false" ;;
             topic_ev_research)    echo "image=topic-ev-research module=ev_research.main:app pw=true" ;;
             topic_product_finder) echo "image=topic-product-finder module=product_finder.main:app pw=false" ;;
             topic_finance)        echo "image=topic-finance module=finance.main:app pw=false" ;;

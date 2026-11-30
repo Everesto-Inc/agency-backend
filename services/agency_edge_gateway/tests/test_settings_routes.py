@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from agency_edge_gateway import routes_settings as rs
 from agency_platform.errors import NotFoundError
-from edge_gateway import routes_settings as rs
 
 ADMIN = SimpleNamespace(id="a1", email="admin@example.com")
 

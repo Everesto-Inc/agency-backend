@@ -12,13 +12,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Path, Query, Response
 from pydantic import BaseModel, Field
 
+from agency_edge_gateway.advisor_service import AdvisorService, Step
 from agency_platform.auth.deps import CurrentUser
 from agency_platform.cache import get_redis
 from agency_platform.db import get_db
 from agency_platform.errors import BadRequestError
 from agency_platform.repositories import DemandStatsRepository, EnrichmentQueueRepository, PreferenceRepository
 from agency_platform.service import openapi
-from edge_gateway.advisor_service import AdvisorService, Step
 
 advisor_router = APIRouter(tags=["Advisor"], responses=openapi.AUTHED)
 profile_router = APIRouter(tags=["Advisor"], responses=openapi.AUTHED)

@@ -3,6 +3,30 @@ revision = 5
 requires-python = "==3.13.*"
 
 [[package]]
+name = "agency-edge-gateway"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "agency-platform" },
+]
+
+[package.optional-dependencies]
+test = [
+    { name = "fakeredis" },
+    { name = "pytest" },
+    { name = "pytest-asyncio" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agency-platform", editable = "../../libs/agency_platform" },
+    { name = "fakeredis", marker = "extra == 'test'", specifier = ">=2.25" },
+    { name = "pytest", marker = "extra == 'test'", specifier = ">=8.3" },
+    { name = "pytest-asyncio", marker = "extra == 'test'", specifier = ">=0.24" },
+]
+provides-extras = ["test"]
+
+[[package]]
 name = "agency-platform"
 version = "0.1.0"
 source = { editable = "../../libs/agency_platform" }
@@ -247,30 +271,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/76/49/900383b471c645a3c
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1e/0c/5346358b3a20275d256978c35203ddc2c8617f78c1b23795b79ba22ced6d/dnspython-2.9.2-py3-none-any.whl", hash = "sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8", size = 360455, upload-time = "2026-11-03T23:56:52.088Z" },
 ]
-
-[[package]]
-name = "edge-gateway"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "agency-platform" },
-]
-
-[package.optional-dependencies]
-test = [
-    { name = "fakeredis" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "agency-platform", editable = "../../libs/agency_platform" },
-    { name = "fakeredis", marker = "extra == 'test'", specifier = ">=2.25" },
-    { name = "pytest", marker = "extra == 'test'", specifier = ">=8.3" },
-    { name = "pytest-asyncio", marker = "extra == 'test'", specifier = ">=0.24" },
-]
-provides-extras = ["test"]
 
 [[package]]
 name = "email-validator"

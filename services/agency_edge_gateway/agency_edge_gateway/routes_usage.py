@@ -1,6 +1,8 @@
 """Self-service usage: what the signed-in user has spent, in tokens and $, per topic."""
 from fastapi import APIRouter, Query
 
+from agency_edge_gateway.schemas import DailyUsage, MyUsage, RunSummary
+from agency_edge_gateway.usage_service import live_today
 from agency_platform.auth.deps import CurrentUser
 from agency_platform.billing.usage import UsageMeter
 from agency_platform.cache import get_redis
@@ -8,8 +10,6 @@ from agency_platform.db import get_db
 from agency_platform.repositories import RunRepository, UsageRepository
 from agency_platform.repositories.usage import month_start, since, total
 from agency_platform.service import openapi
-from edge_gateway.schemas import DailyUsage, MyUsage, RunSummary
-from edge_gateway.usage_service import live_today
 
 usage_router = APIRouter(tags=["Usage"], responses=openapi.AUTHED)
 

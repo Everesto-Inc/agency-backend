@@ -57,7 +57,7 @@ flowchart LR
 
 ```
 libs/agency_platform/     shared platform library: auth, plans/quotas, runner, DB repositories, OpenAPI conventions
-services/edge_gateway/    public API: auth, /chat, topics, usage, dashboards, admin
+services/agency_edge_gateway/    public API: auth, /chat, topics, usage, dashboards, admin
 services/model_gateway/   internal OpenAI-compatible LLM router (Gemini tiers, fallback, cost ledger)
 services/topic_*/         one service per assistant (ev_research, product_finder, finance)
 services/quality_worker/  evals, LLM-as-judge, drift, retention jobs

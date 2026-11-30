@@ -9,7 +9,7 @@ service (Loop inputs `image` + `build-args`):
 
 | Image | SERVICE | MODULE |
 |---|---|---|
-| agency-edge-gateway | edge_gateway | edge_gateway.main:app |
+| agency-edge-gateway | agency_edge_gateway | agency_edge_gateway.main:app |
 | agency-model-gateway | model_gateway | model_gateway.main:app |
 | agency-topic-ev-research | topic_ev_research | ev_research.main:app (+ INSTALL_PLAYWRIGHT=true) |
 | agency-topic-product-finder | topic_product_finder | product_finder.main:app |

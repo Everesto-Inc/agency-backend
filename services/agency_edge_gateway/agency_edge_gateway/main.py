@@ -1,24 +1,24 @@
 """Edge gateway entrypoint."""
 from fastapi import FastAPI
 
+from agency_edge_gateway.quality_gauges import start_quality_gauges, stop_quality_gauges
+from agency_edge_gateway.routes_admin import admin_router
+from agency_edge_gateway.routes_advisor import advisor_router, profile_router
+from agency_edge_gateway.routes_auth import router as auth_router
+from agency_edge_gateway.routes_chat import router as chat_router
+from agency_edge_gateway.routes_chat import topics_router
+from agency_edge_gateway.routes_conversations import conversations_router
+from agency_edge_gateway.routes_dashboard import admin_dashboard_router, dashboard_router
+from agency_edge_gateway.routes_data import data_router
+from agency_edge_gateway.routes_experiments import experiments_router
+from agency_edge_gateway.routes_images import UPLOAD_BODY_LIMIT, images_router, uploads_router
+from agency_edge_gateway.routes_settings import settings_router
+from agency_edge_gateway.routes_skills import skills_router
+from agency_edge_gateway.routes_usage import usage_router
 from agency_platform.auth.deps import get_token_service
 from agency_platform.config.registry import plans, topics
 from agency_platform.config.settings import get_settings
 from agency_platform.service import ServiceSpec, create_service_app
-from edge_gateway.quality_gauges import start_quality_gauges, stop_quality_gauges
-from edge_gateway.routes_admin import admin_router
-from edge_gateway.routes_advisor import advisor_router, profile_router
-from edge_gateway.routes_auth import router as auth_router
-from edge_gateway.routes_chat import router as chat_router
-from edge_gateway.routes_chat import topics_router
-from edge_gateway.routes_conversations import conversations_router
-from edge_gateway.routes_dashboard import admin_dashboard_router, dashboard_router
-from edge_gateway.routes_data import data_router
-from edge_gateway.routes_experiments import experiments_router
-from edge_gateway.routes_images import UPLOAD_BODY_LIMIT, images_router, uploads_router
-from edge_gateway.routes_settings import settings_router
-from edge_gateway.routes_skills import skills_router
-from edge_gateway.routes_usage import usage_router
 
 settings = get_settings()
 

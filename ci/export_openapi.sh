@@ -13,7 +13,7 @@ mkdir -p "$OUT"
 
 # service package | import path of the FastAPI app | spec file
 SPECS=(
-  "services/edge_gateway|edge_gateway.main:app|edge-gateway"
+  "services/agency_edge_gateway|agency_edge_gateway.main:app|agency-edge-gateway"
   "services/topic_ev_research|ev_research.main:app|ev-research"
   "services/topic_product_finder|product_finder.main:app|product-finder"
   "services/topic_finance|finance.main:app|finance"

@@ -63,7 +63,7 @@ flowchart LR
    empty variable, the pod still starts.
 3. **When.** It is an Argo CD **Sync hook** (`argocd.argoproj.io/hook: Sync`, sync-wave `-1`): it runs on **every
    Sync**, after the migrations (wave `-2`) and before the services start.
-4. **What it runs.** A small loop: for each slot 1..9 with an email, `python -m edge_gateway.cli create-admin
+4. **What it runs.** A small loop: for each slot 1..9 with an email, `python -m agency_edge_gateway.cli create-admin
    <email>` with that slot's password. The log ends with `admin slots checked: 1 2`.
 5. **Idempotent.** An admin that already exists is skipped (`admin … already exists`) and **keeps its password** —
    so running it on every Sync is safe, and a later change of `ADMINn_PASSWORD` in Infisical does *not* change an
@@ -87,7 +87,7 @@ the database.
 ## CLI (inside the running edge gateway)
 
 ```bash
-sudo kubectl -n dev-agency exec -it deploy/edge-gateway -- python -m edge_gateway.cli <command>
+sudo kubectl -n dev-agency exec -it deploy/edge-gateway -- python -m agency_edge_gateway.cli <command>
 ```
 
 | Command | Does |

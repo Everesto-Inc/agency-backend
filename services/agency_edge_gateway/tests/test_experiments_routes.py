@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
+from agency_edge_gateway import routes_experiments as rx
 from agency_platform.errors import BadRequestError, NotFoundError
-from edge_gateway import routes_experiments as rx
 
 ADMIN = SimpleNamespace(id="a1", email="admin@example.com")
 NOW = datetime.now(UTC)

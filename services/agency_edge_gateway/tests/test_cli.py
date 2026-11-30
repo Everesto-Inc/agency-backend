@@ -1,8 +1,8 @@
 """Ops CLI: create-admin / create-service-user are idempotent (they run as Argo CD hooks on every Sync)."""
 import pytest
 
+from agency_edge_gateway import cli
 from agency_platform.errors import ConflictError
-from edge_gateway import cli
 
 
 class _Account:

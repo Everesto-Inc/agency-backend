@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from edge_gateway.topic_router import choose_topic
+from agency_edge_gateway.topic_router import choose_topic
 
 DATASET = Path(__file__).resolve().parents[3] / "evals" / "datasets" / "topic_routing.jsonl"
 CASES = [json.loads(line) for line in DATASET.read_text().splitlines() if line.strip()]
@@ -59,7 +59,7 @@ async def test_unknown_route_or_failure_falls_back_to_keywords():
 async def test_slow_triage_never_blocks(monkeypatch):
     import asyncio
 
-    from edge_gateway import topic_router as tr
+    from agency_edge_gateway import topic_router as tr
 
     class Slow:
         async def structured(self, *a, **k):

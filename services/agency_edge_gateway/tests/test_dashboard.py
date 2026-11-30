@@ -2,8 +2,8 @@ from datetime import UTC, date, datetime
 
 import pytest
 
+from agency_edge_gateway.dashboard import MonthRange, breakdown, change, fill_daily, month_options, pct_change, run_stats
 from agency_platform.errors import BadRequestError
-from edge_gateway.dashboard import MonthRange, breakdown, change, fill_daily, month_options, pct_change, run_stats
 
 TODAY = date(2026, 11, 22)
 

@@ -54,11 +54,11 @@ New accounts are on plan **none**: they can log in but use nothing until an **ad
 Make yourself an admin (plan `pro`, all topics):
 
 ```bash
-docker compose run --rm -it edge-gateway python -m edge_gateway.cli create-admin you@example.com
+docker compose run --rm -it edge-gateway python -m agency_edge_gateway.cli create-admin you@example.com
 ```
 
 Activate another account (admin): **Admin → PUT /api/v1/admin/users/{user_id}/plan** with `{"plan": "free"}`, or
-`docker compose run --rm -it edge-gateway python -m edge_gateway.cli set-plan user@example.com free`.
+`docker compose run --rm -it edge-gateway python -m agency_edge_gateway.cli set-plan user@example.com free`.
 Accounts waiting for activation: **GET /api/v1/admin/users?plan=none**. Forgotten password: an admin sets a new one
 (**PUT /api/v1/admin/users/{user_id}/password**, or CLI `set-password <email>`); users change their own with
 **PUT /api/v1/auth/me/password**. No email is ever sent.
@@ -81,7 +81,7 @@ Each package has its own environment (the agent frameworks have conflicting depe
 
 ```bash
 bash ci/test.sh                      # lint + every package's tests + OpenAPI spec check (what CI runs)
-cd services/edge_gateway && uv run --extra test pytest     # one package
+cd services/agency_edge_gateway && uv run --extra test pytest     # one package
 ```
 
 Real-MySQL integration test (migrations + every SQL query), against the compose MySQL:

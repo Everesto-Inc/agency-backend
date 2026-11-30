@@ -13,6 +13,9 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from agency_edge_gateway.routes_images import image_store
+from agency_edge_gateway.schemas import TopicSummary
+from agency_edge_gateway.topic_router import TopicChoice, choose_topic
 from agency_platform.agents.schemas import SESSION_ID_PATTERN, SSE_EXAMPLE, RunResponse
 from agency_platform.agents.sessions import SessionStore
 from agency_platform.auth.deps import AuthenticatedUser, CurrentUser
@@ -33,9 +36,6 @@ from agency_platform.service import openapi
 from agency_platform.skills import SkillRef, skill_library
 from agency_platform.tools.images import MAX_PER_MESSAGE
 from agency_platform.tools.vision import describe, prompt_with_pictures, question_only
-from edge_gateway.routes_images import image_store
-from edge_gateway.schemas import TopicSummary
-from edge_gateway.topic_router import TopicChoice, choose_topic
 
 logger = logging.getLogger(__name__)
 
