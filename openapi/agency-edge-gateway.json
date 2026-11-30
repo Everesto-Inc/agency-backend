@@ -571,6 +571,18 @@
             "description": "Home charging at the official electricity price",
             "title": "Annual Energy Eur"
           },
+          "annual_saving_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fuel today − home charging, per year",
+            "title": "Annual Saving Eur"
+          },
           "entity": {
             "title": "Entity",
             "type": "string"
@@ -584,6 +596,32 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "overnight_km": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "km added by one night at home: socket, wallbox",
+            "title": "Overnight Km"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TripOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The user's longest trip in this car (estimate)"
           },
           "unknown": {
             "description": "Values you filtered on that aren't known yet for this car",
@@ -2080,6 +2118,17 @@
             "title": "Stage",
             "type": "string"
           },
+          "step": {
+            "default": 1,
+            "description": "must-know: which form this is, of `steps`",
+            "title": "Step",
+            "type": "integer"
+          },
+          "steps": {
+            "default": 1,
+            "title": "Steps",
+            "type": "integer"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3068,6 +3117,24 @@
             },
             "title": "Options",
             "type": "array"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Show this question only once another answer in the same form is one of these options",
+            "title": "When"
           }
         },
         "required": [
@@ -3139,6 +3206,17 @@
             },
             "title": "Shortlist",
             "type": "array"
+          },
+          "switch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwitchOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your switch in numbers (null = nothing to compare with)"
           }
         },
         "required": [
@@ -4065,6 +4143,84 @@
         "title": "StepOut",
         "type": "object"
       },
+      "SwitchOut": {
+        "properties": {
+          "annual_fuel_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annual Fuel Eur"
+          },
+          "co2_avoided_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Exhaust CO₂ of the fuel no longer burned, per year",
+            "title": "Co2 Avoided Kg"
+          },
+          "current": {
+            "description": "What the user drives today (the answer)",
+            "title": "Current",
+            "type": "string"
+          },
+          "fuel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "petrol · diesel · null = no car today",
+            "title": "Fuel"
+          },
+          "insights": {
+            "description": "What the answers mean for the switch",
+            "items": {
+              "type": "string"
+            },
+            "title": "Insights",
+            "type": "array"
+          },
+          "litres_per_year": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Litres Per Year"
+          },
+          "typical_day": {
+            "default": "",
+            "title": "Typical Day",
+            "type": "string"
+          },
+          "years": {
+            "title": "Years",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "current",
+          "years"
+        ],
+        "title": "SwitchOut",
+        "type": "object"
+      },
       "TestCreate": {
         "properties": {
           "dataset_id": {
@@ -4481,6 +4637,37 @@
           "by_topic"
         ],
         "title": "TopicUsageReport",
+        "type": "object"
+      },
+      "TripOut": {
+        "properties": {
+          "km": {
+            "title": "Km",
+            "type": "integer"
+          },
+          "minutes_per_stop": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "10→80 % at the car's fast-charging power",
+            "title": "Minutes Per Stop"
+          },
+          "stops": {
+            "description": "Fast-charging stops on the way (0 = none)",
+            "title": "Stops",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "km",
+          "stops"
+        ],
+        "title": "TripOut",
         "type": "object"
       },
       "UpdateCheck": {

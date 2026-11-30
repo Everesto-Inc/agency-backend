@@ -25,8 +25,10 @@ async def ev_candidates(db: Any, now: datetime) -> tuple[list[dict[str, Any]], d
     repo = EvCandidateRepository(db)
     country = advisor().domains["ev"].country
     price, source = await repo.electricity_price(country)
-    return await repo.candidates(now, since_year=now.year - 4), {"electricity_price_eur_kwh": price,
-                                                                 "electricity_source": source}
+    fuel, fuel_source = await repo.fuel_prices(country)
+    return await repo.candidates(now, since_year=now.year - 4), {
+        "electricity_price_eur_kwh": price, "electricity_source": source,
+        **{f"{k}_price_eur_l": v for k, v in fuel.items()}, "fuel_source": fuel_source}
 
 PROVIDERS: dict[str, Provider] = {"ev": ev_candidates}
 

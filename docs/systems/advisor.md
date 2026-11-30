@@ -23,7 +23,7 @@ flowchart TD
   F2 --> SAVE2[("💾 profile + 📊 demand stats<br/>'EV · <30k · FR · SUV · Europe'")]:::data
   SAVE2 --> C
   N -->|"nothing splits any more<br/>or ≤ 8 cars left"| R["⚙️ shortlist (code)<br/>known values first · range · price<br/>yearly charging cost for YOUR km → top 3 with reasons"]:::code
-  R --> OUT(["answer + every assumption with [change]<br/>(recalculated by code, no new research)"]):::io
+  R --> OUT(["your switch in numbers (fuel today vs home charging, savings, CO₂, trips)<br/>+ top 3 + every assumption"]):::io
 
   classDef io fill:#eef2ff,stroke:#6366f1,color:#1e1b4b
   classDef code fill:#ecfdf5,stroke:#059669,color:#064e3b
@@ -32,23 +32,47 @@ flowchart TD
   classDef data fill:#e2e8f0,stroke:#475569,color:#0f172a
 ```
 
-## Questions come from the data, not a fixed list
+## A switching conversation, not a catalogue filter
 
-The picker asks **only questions that change the result**: for each possible question it measures how evenly the
-answers would split the remaining candidates, and asks the best one. If every remaining car is an SUV, it never asks
-about body type. Questions without data behind them (no factory country known yet) are not asked.
+The EV advisor is written the way an EV sales director would talk to a petrol or diesel driver: start from the car
+they drive **today**, show that electric fits their **real** driving, match the way they **pay**, and end with
+**"your switch in numbers"**. Three steps (`steps` in `config/advisor.yaml`), one click per answer, "not sure" always
+allowed (an official average, said as an assumption).
 
-| Question | Asked when | Options (example) |
-|---|---|---|
-| km per year | missing | < 8k · 8–15k · 15–25k · > 25k · I don't know (→ FR average) |
-| home / work charging | missing | home · work · neither · not sure |
-| budget | missing | < €20k · €20–30k · €30–40k · > €40k · leasing per month |
-| body type | it splits the candidates | city · family/estate · SUV · sporty |
-| made in | it splits the candidates **and** factory data exists | Europe · Korea · Japan · USA · China · no preference |
-| must-haves | it splits the candidates | ≥ 400 km · ≥ 100 kW charging · 7 seats |
+| Step | Question | Options | Powers |
+|---|---|---|---|
+| ① Your car today | What do you drive today? | Diesel · Petrol · Hybrid · Plug-in hybrid · No car yet | the comparison baseline (typical L/100 km per type) |
+| | Fuel per month? *(only with a car)* | < €80 · €80–150 · €150–250 · > €250 · not sure (→ worked out from km) | fuel today, savings |
+| | How old is it? *(only with a car)* | < 5 · 5–10 · > 10 years | trade-in / "switch rather than repair" |
+| ② How you really drive | km per year | < 8k · 8–15k · 15–25k · > 25k · don't know (→ FR average) | energy cost |
+| | A typical day | < 30 · 30–80 · 80–150 · > 150 km | "one night on a socket covers it" |
+| | Longest trip, a few times a year | < 300 · 300–600 · > 600 km | range filter + charging stops per car |
+| | Where the car sleeps | house · flat with private parking (droit à la prise) · street + work · street | home-charging plan |
+| | Who travels with you | 1–2 · family up to 5 · 6–7 | 7-seat filter |
+| ③ How you'd like to pay | Pay in full · loan · leasing | | which budget question |
+| | Budget *(cash / loan)* or monthly budget *(leasing, ≈ 80× = list price)* | ranges | price filter |
+
+Then at most 2 **refining** questions, only when they split the remaining cars (picked from the data): body shape,
+fast-charging power, where it's built (only if factory data exists).
+
+**Your switch in numbers** (`SwitchConfig`, every constant in the result's assumptions):
+
+| Number | How |
+|---|---|
+| fuel today / year | the monthly spend × 12, else km × typical L/100 km × official pump price (EU Weekly Oil Bulletin) |
+| home charging / year (per car) | km × the car's consumption × official electricity price (Eurostat) |
+| saving / year and over 5 years | fuel today − home charging |
+| exhaust CO₂ avoided | litres no longer burned × 2.31 (petrol) / 2.68 (diesel) kg per litre — battery and grid not counted |
+| longest trip (per car) | motorway range ≈ 75 % of official; leave at 100 %, stop at 10 %, charge to 80 % at ≈ 60 % of peak DC power |
+| a night at home (per car) | 10 h on a 2.3 kW socket / 7.4 kW wallbox at the car's consumption |
+| insights | one line per answer (`insight` in the config): what it means for the switch — factual, no incentive amounts |
+
+Questions are config: `step`, `when` (asked only if another answer is one of these options — shown in the same form
+as soon as it's picked), `insight` per option, `assumption` per question. Incentive amounts and city rules are
+deliberately not in the questions: they change often and have no open data.
 
 **Answers:** a range → its middle *and* both ends (the answer shows a range); "I don't know" → the official average,
-shown with [change]; contradictions (low km but high fuel spend) are flagged, never silently picked.
+shown as an assumption; answers already in "About you" are not asked again.
 
 ## Data
 

@@ -40,6 +40,15 @@ class EvCandidateRepository:
                 out[entity][field] = fact.value
         return list(out.values())
 
+    async def fuel_prices(self, country: str) -> tuple[dict[str, float], str | None]:
+        """Pump prices (€/L) for petrol and diesel, from the EV knowledge base (EU Weekly Oil Bulletin)."""
+        rows = await self._db.fetch(
+            """SELECT metric, value, source FROM country_level_info
+               WHERE country_code = %s AND currency = 'EUR'
+                 AND metric IN ('petrol_price_per_liter', 'diesel_price_per_liter')""", (country,))
+        prices = {r["metric"].split("_", 1)[0]: float(r["value"]) for r in rows}
+        return prices, next((r.get("source") for r in rows if r.get("source")), None)
+
     async def electricity_price(self, country: str) -> tuple[float | None, str | None]:
         row = await self._db.fetchrow(
             """SELECT value, source FROM country_level_info

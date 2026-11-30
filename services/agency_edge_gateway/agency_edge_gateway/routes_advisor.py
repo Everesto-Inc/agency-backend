@@ -6,6 +6,7 @@
     GET    /api/v1/profile                                  my saved answers, every domain
     DELETE /api/v1/profile?domain=&key=                     forget some or all of them
 """
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Literal
 
@@ -37,6 +38,8 @@ class QuestionOut(BaseModel):
     label: str
     help: str = ""
     options: list[OptionOut]
+    when: dict[str, list[str]] | None = Field(
+        None, description="Show this question only once another answer in the same form is one of these options")
 
 
 class FormOut(BaseModel):
@@ -45,6 +48,14 @@ class FormOut(BaseModel):
     stage: Literal["must_know", "refine"]
     candidates_left: int
     questions: list[QuestionOut]
+    step: int = Field(1, description="must-know: which form this is, of `steps`")
+    steps: int = 1
+
+
+class TripOut(BaseModel):
+    km: int
+    stops: int = Field(description="Fast-charging stops on the way (0 = none)")
+    minutes_per_stop: int | None = Field(None, description="10→80 % at the car's fast-charging power")
 
 
 class ChoiceOut(BaseModel):
@@ -54,6 +65,20 @@ class ChoiceOut(BaseModel):
     unknown: list[str] = Field(description="Values you filtered on that aren't known yet for this car")
     annual_energy_eur: float | None = Field(None, description="Home charging at the official electricity price")
     why: list[str]
+    annual_saving_eur: float | None = Field(None, description="Fuel today − home charging, per year")
+    trip: TripOut | None = Field(None, description="The user's longest trip in this car (estimate)")
+    overnight_km: dict[str, int] | None = Field(None, description="km added by one night at home: socket, wallbox")
+
+
+class SwitchOut(BaseModel):
+    current: str = Field(description="What the user drives today (the answer)")
+    fuel: str | None = Field(None, description="petrol · diesel · null = no car today")
+    annual_fuel_eur: float | None = None
+    litres_per_year: float | None = None
+    co2_avoided_kg: float | None = Field(None, description="Exhaust CO₂ of the fuel no longer burned, per year")
+    years: int
+    typical_day: str = ""
+    insights: list[str] = Field(default_factory=list, description="What the answers mean for the switch")
 
 
 class ResultOut(BaseModel):
@@ -61,6 +86,7 @@ class ResultOut(BaseModel):
     shortlist: list[ChoiceOut]
     answers: list[dict[str, str]]
     assumptions: list[str]
+    switch: SwitchOut | None = Field(None, description="Your switch in numbers (null = nothing to compare with)")
 
 
 class StepOut(BaseModel):
@@ -95,15 +121,18 @@ def _out(step: Step) -> StepOut:
     if step.form is not None:
         f = step.form
         return StepOut(session_id=s.id, domain=s.domain, kind="form", form=FormOut(
-            title=f.title, intro=f.intro, stage=f.stage, candidates_left=f.candidates_left,
-            questions=[QuestionOut(key=q.key, label=q.label, help=q.help, options=[OptionOut(**o) for o in q.options])
-                       for q in f.questions]))
+            title=f.title, intro=f.intro, stage=f.stage, candidates_left=f.candidates_left, step=f.step, steps=f.steps,
+            questions=[QuestionOut(key=q.key, label=q.label, help=q.help, options=[OptionOut(**o) for o in q.options],
+                                   when=q.when) for q in f.questions]))
     r = step.result
     assert r is not None
     return StepOut(session_id=s.id, domain=s.domain, kind="result", result=ResultOut(
         candidates_left=r.candidates_left, answers=r.answers, assumptions=r.assumptions,
+        switch=SwitchOut(**asdict(r.switch)) if r.switch else None,
         shortlist=[ChoiceOut(entity=c.entity, name=c.name, facts=c.facts, unknown=c.unknown,
-                             annual_energy_eur=c.annual_energy_eur, why=c.why) for c in r.shortlist]))
+                             annual_energy_eur=c.annual_energy_eur, why=c.why, annual_saving_eur=c.annual_saving_eur,
+                             trip=TripOut(**asdict(c.trip)) if c.trip else None, overnight_km=c.overnight_km)
+                   for c in r.shortlist]))
 
 
 @advisor_router.post("/{domain}/sessions", status_code=201, summary="Start the advisor",

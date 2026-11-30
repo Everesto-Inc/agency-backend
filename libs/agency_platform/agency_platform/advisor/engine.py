@@ -1,14 +1,18 @@
 """The guided advisor (State machine, pure): which form to show next, how answers filter the candidates, and the
 shortlist. No I/O here — the gateway loads candidates, the profile and the session, and saves them.
 
-    must-know questions (not in the profile) ──▶ refining questions picked from the data ──▶ result
+    must-know forms, step by step (not in the profile) ──▶ refining questions picked from the data ──▶ result
     'skip' at any point → defaults for what's missing (shown as assumptions) → result
+
+The result also compares with the car driven today ("your switch in numbers", `SwitchConfig`): fuel today vs
+home charging, savings, exhaust CO₂ avoided, what the longest trip and a night at home look like for each car.
 """
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-from agency_platform.advisor.config import DomainConfig, Option, Question
+from agency_platform.advisor.config import DomainConfig, Option, Question, SwitchConfig
 from agency_platform.advisor.picker import pick
 from agency_platform.advisor.rules import keep, matches
 from agency_platform.catalog.demand import category
@@ -39,6 +43,7 @@ class FormQuestion:
     label: str
     help: str
     options: list[dict[str, Any]]          # {"id", "label", "cars"?}
+    when: dict[str, list[str]] | None = None   # show only once another answer in this form is one of these
 
 
 @dataclass(frozen=True)
@@ -48,6 +53,15 @@ class Form:
     questions: list[FormQuestion]
     stage: Literal["must_know", "refine"]
     candidates_left: int
+    step: int = 1                          # must-know: which form, of `steps`
+    steps: int = 1
+
+
+@dataclass(frozen=True)
+class Trip:
+    km: int
+    stops: int                             # fast-charging stops on the way (0 = no stop)
+    minutes_per_stop: int | None           # 10→80 % at the car's fast-charging power (estimate)
 
 
 @dataclass(frozen=True)
@@ -58,6 +72,22 @@ class Choice:
     unknown: list[str]                     # fields we filtered on but don't know yet for this car
     annual_energy_eur: float | None
     why: list[str]
+    annual_saving_eur: float | None = None     # fuel today − home charging
+    trip: Trip | None = None                   # the user's longest trip in this car
+    overnight_km: dict[str, int] | None = None  # km added by one night at home: {"socket", "wallbox"}
+
+
+@dataclass(frozen=True)
+class Switch:
+    """The car driven today vs going electric (same for every car of the shortlist)."""
+    current: str                           # the answer's label, e.g. "Diesel"
+    fuel: str | None                       # petrol | diesel | None (no car today)
+    annual_fuel_eur: float | None
+    litres_per_year: float | None
+    co2_avoided_kg: float | None           # exhaust CO₂ of the fuel no longer burned
+    years: int
+    typical_day: str = ""                  # the answer's label, e.g. "30–80 km"
+    insights: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -67,6 +97,7 @@ class Result:
     answers: list[dict[str, str]]          # {"question", "answer", "source"}
     assumptions: list[str]
     demand_category: str
+    switch: Switch | None = None
 
 
 class Advisor:
@@ -103,11 +134,22 @@ class Advisor:
 
     def skip(self, s: Session) -> None:
         s.skipped = True
-        for q in self.cfg.must_know:
-            if q.key not in s.answers:
+        for q in self.cfg.must_know:                      # in order: a condition is settled before what depends on it
+            if q.key not in s.answers and self._needed(s, q) is True:
                 unknown = next((o for o in q.options if o.unknown), None)
                 if unknown:
                     s.answers[q.key], s.sources[q.key] = unknown.id, "default"
+
+    @staticmethod
+    def _needed(s: Session, q: Question) -> bool | None:
+        """True = ask it · False = its condition was answered otherwise (never ask) · None = condition not answered."""
+        state: bool | None = True
+        for other, ids in (q.when or {}).items():
+            if other not in s.answers:
+                state = None
+            elif s.answers[other] not in ids:
+                return False
+        return state
 
     def profile_values(self, s: Session, keys: Sequence[str]) -> tuple[dict[str, Any], dict[str, Any]]:
         """What to save in the profile: (given answers, defaults) — {key: {"option", "value"[, "default"]}}."""
@@ -136,10 +178,18 @@ class Advisor:
     def next_form(self, s: Session, candidates: Sequence[Mapping[str, Any]]) -> Form | None:
         """The next form, or None when it's time for the result."""
         left = self.remaining(s, candidates)
-        missing = [q for q in self.cfg.must_know if q.key not in s.answers]
+        missing = [q for q in self.cfg.must_know if q.key not in s.answers and self._needed(s, q) is not False]
         if missing and not s.skipped:
-            return Form(self.cfg.title, self.cfg.intro, [self._form_q(q, q.options) for q in missing], "must_know",
-                        len(left))
+            step = min(q.step for q in missing)
+            here = [q for q in missing if q.step == step]
+            keys = {q.key for q in here}
+            # a conditional question rides along only if what it depends on is in this same form
+            here = [q for q in here if self._needed(s, q) is True or all(k in keys or k in s.answers for k in q.when or {})]
+            title, intro = self.cfg.title, self.cfg.intro
+            if self.cfg.steps:
+                title, intro = self.cfg.steps[step - 1].title, self.cfg.steps[step - 1].intro or intro
+            return Form(title, intro, [self._form_q(q, q.options) for q in here], "must_know", len(left),
+                        step, max(len(self.cfg.steps), 1))
         if s.skipped or len(left) <= self.cfg.stop_at or len(s.asked_refine) >= self.cfg.max_refine:
             return None
         p = pick(self.cfg.refine, left, set(s.asked_refine), self.cfg.min_coverage)
@@ -152,7 +202,7 @@ class Advisor:
     def _form_q(q: Question, options: Sequence[Option], counts: Mapping[str, int] | None = None) -> FormQuestion:
         return FormQuestion(q.key, q.label, q.help,
                             [{"id": o.id, "label": o.label, **({"cars": counts[o.id]} if counts and o.id in counts else {})}
-                             for o in options])
+                             for o in options], q.when)
 
     # ------------------------------------------------------------------ result
     def result(self, s: Session, candidates: Sequence[Mapping[str, Any]], context: Mapping[str, Any]) -> Result:
@@ -161,25 +211,94 @@ class Advisor:
                     if q.key in s.answers and q.field and not q.option(s.answers[q.key]).rule.empty]
         km, km_note = self._km(s)
         price = context.get("electricity_price_eur_kwh")
+        assumptions = [km_note] if km_note else []
+        switch, switch_notes = self._switch(s, km, context)
+        sw = self.cfg.switch
+        trip_km = self._value(s, sw.longest_trip) if sw else None
         choices = []
         for c in left:
             unknown = [q.field for q, o in filtered if matches(o.rule, c.get(q.field)) is None]
-            energy = (round(c["consumption_kwh_100km"] * km / 100 * price) if price and km and
-                      c.get("consumption_kwh_100km") else None)
+            cons = c.get("consumption_kwh_100km")
+            energy = round(cons * km / 100 * price) if price and km and cons else None
             why = [o.label for q, o in filtered if matches(o.rule, c.get(q.field)) is True]
+            saving = (round(switch.annual_fuel_eur - energy) if switch and switch.annual_fuel_eur is not None
+                      and energy is not None else None)
+            trip = _trip(sw, c, trip_km) if sw and isinstance(trip_km, (int, float)) else None
+            night = ({"socket": round(sw.socket_kw * sw.night_hours / cons * 100),
+                      "wallbox": round(sw.wallbox_kw * sw.night_hours / cons * 100)} if sw and cons else None)
             choices.append(Choice(c["entity"], c.get("name") or c["entity"], {k: v for k, v in c.items()
-                                  if k not in ("entity", "name")}, unknown, energy, why))
+                                  if k not in ("entity", "name")}, unknown, energy, why, saving, trip, night))
         choices.sort(key=lambda ch: (len(ch.unknown), -(ch.facts.get("range_km") or 0),
                                      ch.facts.get("price_fr") or float("inf")))
-        assumptions = [km_note] if km_note else []
         if price:
             assumptions.append(f"Electricity {price:.4f} €/kWh ({context.get('electricity_source') or 'official'}); "
                                "public charging costs more and is not included.")
+        assumptions += switch_notes
+        if sw and any(ch.trip for ch in choices[: self.cfg.shortlist]):
+            assumptions.append(f"Trips: motorway range ≈ {sw.motorway_share_of_range:.0%} of the official range, "
+                               f"leave at 100 %, stop at 10 %, charge to 80 % at ≈ {sw.fast_charge_avg_share:.0%} of "
+                               "the car's peak fast-charging power — an estimate, weather and speed change it.")
+        if sw and any(ch.overnight_km for ch in choices[: self.cfg.shortlist]):
+            assumptions.append(f"A night at home = {sw.night_hours:g} h on a standard socket ({sw.socket_kw:g} kW) "
+                               f"or a wallbox ({sw.wallbox_kw:g} kW), at the car's official consumption.")
+        for q in self._questions.values():
+            o = q.option(s.answers.get(q.key, "")) if q.key in s.answers else None
+            if q.assumption and o and not o.unknown:
+                assumptions.append(q.assumption)
         if any(ch.unknown for ch in choices[: self.cfg.shortlist]):
             assumptions.append("Some values aren't known yet for some cars — they are being looked up; those cars "
                                "were kept rather than hidden.")
         return Result(len(left), choices[: self.cfg.shortlist], self._answer_list(s), assumptions,
-                      self.demand_label(s))
+                      self.demand_label(s), switch)
+
+    def _chosen(self, s: Session, key: str) -> tuple[Question | None, Option | None]:
+        q = self._questions.get(key)
+        return q, (q.option(s.answers.get(key, "")) if q else None)
+
+    def _value(self, s: Session, key: str) -> Any:
+        """The answer's value (a {min, max} range → its middle); None if not answered or 'I don't know'."""
+        _, o = self._chosen(s, key)
+        if o is None or o.unknown:
+            return None
+        v = o.value
+        if isinstance(v, Mapping) and ("min" in v or "max" in v):
+            lo, hi = v.get("min"), v.get("max")
+            return (lo + hi) / 2 if lo is not None and hi is not None else (lo if lo is not None else hi)
+        return v
+
+    def _switch(self, s: Session, km: float | None, context: Mapping[str, Any]) -> tuple[Switch | None, list[str]]:
+        """Fuel today: the monthly spend the user gave, else km × typical consumption × the official fuel price."""
+        sw = self.cfg.switch
+        q, o = self._chosen(s, sw.current_car) if sw else (None, None)
+        if sw is None or q is None or o is None:
+            return None, []
+        notes: list[str] = []
+        insights = [x.insight for x in (self._chosen(s, k)[1] for k in self._questions) if x and x.insight]
+        car = o.value if isinstance(o.value, Mapping) else {}
+        fuel, l100 = car.get("fuel"), car.get("l_100km")
+        _, day = self._chosen(s, sw.typical_day)
+        if not fuel:                                       # no car today (or not sure): nothing to compare with
+            return Switch(o.label, None, None, None, None, sw.years, day.label if day else "", insights), notes
+        fuel_price = context.get(f"{fuel}_price_eur_l")
+        spend = self._value(s, sw.fuel_spend)
+        litres = None
+        if isinstance(spend, (int, float)):
+            annual = round(spend * 12)
+            notes.append(f"Fuel today: {spend:,.0f} € a month (the middle of your answer) × 12.")
+            litres = annual / fuel_price if fuel_price else None
+        elif km and l100 and fuel_price:
+            litres = km * l100 / 100
+            annual = round(litres * fuel_price)
+            notes.append(f"Fuel today: {l100:g} L/100 km (a typical {o.label.lower()} car) × {km:,.0f} km × "
+                         f"{fuel_price:.3f} €/L ({context.get('fuel_source') or 'official'}).")
+        else:
+            annual = None
+        co2 = round(litres * sw.co2_kg_per_l[fuel]) if litres and fuel in sw.co2_kg_per_l else None
+        if co2:
+            notes.append(f"CO₂ avoided = exhaust CO₂ of the fuel no longer burned ({sw.co2_kg_per_l[fuel]:g} kg per "
+                         f"litre of {fuel}); making the battery and the electricity are not counted.")
+        return Switch(o.label, fuel, annual, round(litres) if litres else None, co2, sw.years,
+                      day.label if day else "", insights), notes
 
     def _km(self, s: Session) -> tuple[float | None, str]:
         q = self._questions.get("km_per_year")
@@ -212,3 +331,18 @@ class Advisor:
             if o and not o.unknown and not o.rule.empty:
                 parts.append(f"{q.key}={o.id}")
         return category(self.domain, parts)
+
+
+def _trip(sw: SwitchConfig, car: Mapping[str, Any], km: float) -> Trip | None:
+    """Stops on a long motorway trip: leave at 100 %, stop at 10 %, charge to 80 % (estimate, see the assumptions)."""
+    rng, cons, dc = car.get("range_km"), car.get("consumption_kwh_100km"), car.get("dc_kw")
+    if not rng:
+        return None
+    real = rng * sw.motorway_share_of_range
+    first, leg = real * 0.9, real * 0.7
+    stops = 0 if km <= first else math.ceil((km - first) / leg)
+    minutes = None
+    if cons and dc:                                       # battery ≈ official range × consumption
+        battery = rng * cons / 100
+        minutes = max(5, int(5 * round(0.7 * battery / (dc * sw.fast_charge_avg_share) * 60 / 5)))
+    return Trip(int(km), stops, minutes)

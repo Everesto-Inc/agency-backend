@@ -1,62 +1,226 @@
 # Guided advisor (docs/systems/advisor.md). Hot-reloaded; also editable in Admin → Settings → Advisor.
-# must_know: asked first (unless the user's profile has them). refine: asked only when they split the remaining
-# cars (chosen from the data). A rule filters on a candidate field: in [...] · gte · lte. No rule = no filter.
-# Cars without a value for a field are kept (marked unknown), never hidden.
+#
+# The EV advisor is a switching conversation, not a catalogue filter: it starts from the car the person drives today,
+# shows that electric fits their real driving, matches the way they pay, and ends with "your switch in numbers"
+# (fuel today vs home charging, savings, exhaust CO₂ avoided, long trips and a night at home for each car).
+#
+# must_know: asked in `steps` (one form each), unless the profile has them. `when`: asked only if another answer is
+#   one of these options (shown in the same form as soon as it's picked). refine: asked only when they split the
+#   remaining cars (chosen from the data).
+# A rule filters on a candidate field: in [...] · gte · lte. No rule = no filter. Cars without a value are kept.
+# insight: what the answer means for the switch (shown in the result) · assumption: shown when answered.
+# Keep facts here checkable: no incentive amounts or city rules (they change often and have no open data).
 
 domains:
   ev:
-    title: Find your electric car
-    intro: A few quick questions — one click each. Answers are saved to "About you" so you're never asked twice.
+    title: Your switch to electric
+    intro: Three short steps, one click per answer. Answers are saved to "About you" so you're never asked twice.
     country: FR
     stop_at: 8              # stop narrowing down when this few cars are left
-    max_refine: 3           # at most this many narrowing questions
+    max_refine: 2           # at most this many narrowing questions
     min_coverage: 0.5       # a narrowing question needs a known value for half of the cars
     shortlist: 3
 
+    steps:
+      - title: Your car today
+        intro: We start from what you drive now — that's what your electric car is compared with, euro for euro.
+      - title: How you really drive
+        intro: Your real days and trips decide how you'll charge. For most drivers it's simpler than they expect.
+      - title: How you'd like to pay
+        intro: Cash, loan or leasing — we match the cars to your budget the way you'll actually pay for it.
+
+    switch:
+      current_car: current_car
+      fuel_spend: fuel_spend_month
+      typical_day: daily_km
+      longest_trip: longest_trip
+      charging: home_charging
+      years: 5
+      co2_kg_per_l: {petrol: 2.31, diesel: 2.68}     # exhaust CO₂ per litre burned
+      motorway_share_of_range: 0.75
+      fast_charge_avg_share: 0.6
+      socket_kw: 2.3
+      wallbox_kw: 7.4
+      night_hours: 10
+
     must_know:
+      # ---------------------------------------------------------------- step 1: the car today
+      - key: current_car
+        step: 1
+        label: What do you drive today?
+        help: The car you'd replace. It's the baseline for your savings and CO₂.
+        options:
+          - {id: diesel, label: Diesel, value: {fuel: diesel, l_100km: 5.8},
+             insight: "Every litre of diesel puts about 2.7 kg of CO₂ out of the exhaust. An electric car puts out none."}
+          - {id: petrol, label: Petrol, value: {fuel: petrol, l_100km: 6.8},
+             insight: "Every litre of petrol puts about 2.3 kg of CO₂ out of the exhaust. An electric car puts out none."}
+          - {id: hybrid, label: Hybrid (not plug-in), value: {fuel: petrol, l_100km: 5.0},
+             insight: "A hybrid still burns petrol on every trip. A fully electric car never does — and has no engine to service."}
+          - {id: phev, label: Plug-in hybrid, value: {fuel: petrol, l_100km: 4.5},
+             insight: "Plug-in hybrids usually burn far more petrol in daily use than their official figures. Going fully electric drops the engine you carry around."}
+          - {id: none, label: No car yet, value: {},
+             insight: "No car to replace: you start directly with the lowest running costs on the road."}
+
+      - key: fuel_spend_month
+        step: 1
+        when: {current_car: [diesel, petrol, hybrid, phev]}
+        label: Roughly what do you spend on fuel per month?
+        help: A rough figure from your bank statement is perfect. Not sure? We work it out from your kilometres.
+        options:
+          - {id: lt80, label: under €80, value: {min: 40, max: 80}}
+          - {id: f80_150, label: "€80–150", value: {min: 80, max: 150}}
+          - {id: f150_250, label: "€150–250", value: {min: 150, max: 250}}
+          - {id: gt250, label: over €250, value: {min: 250, max: 350}}
+          - {id: unknown, label: Not sure — work it out, unknown: true}
+        default: from_km
+
+      - key: car_age
+        step: 1
+        when: {current_car: [diesel, petrol, hybrid, phev]}
+        label: How old is it?
+        help: Age decides how much it costs to keep — and how much it is still worth.
+        options:
+          - {id: lt5, label: under 5 years, value: {min: 0, max: 5},
+             insight: "A car under 5 years old still has good trade-in value: a strong deposit for your electric car."}
+          - {id: a5_10, label: 5–10 years, value: {min: 5, max: 10},
+             insight: "Between 5 and 10 years, the expensive services start. An electric car has no oil changes, clutch, timing belt or exhaust."}
+          - {id: gt10, label: over 10 years, value: {min: 10, max: 20},
+             insight: "Past 10 years, big repairs are only a matter of time. This is the cheapest moment to switch rather than repair."}
+          - {id: unknown, label: I'd rather not say, unknown: true}
+        default: unknown
+
+      # ---------------------------------------------------------------- step 2: real driving
+      - key: km_per_year
+        step: 2
+        label: How far do you drive in a year?
+        help: The mileage on your last service or MOT is a good guide.
+        options:
+          - {id: lt8, label: under 8,000 km, value: {min: 4000, max: 8000}}
+          - {id: k8_15, label: "8,000–15,000 km", value: {min: 8000, max: 15000}}
+          - {id: k15_25, label: "15,000–25,000 km", value: {min: 15000, max: 25000},
+             insight: "Above 15,000 km a year, the switch pays back fastest: every kilometre costs a fraction of fuel."}
+          - {id: gt25, label: over 25,000 km, value: {min: 25000, max: 35000},
+             insight: "Above 25,000 km a year you are exactly the driver who saves the most by going electric."}
+          - {id: unknown, label: I don't know, unknown: true}
+        default: 13000
+        default_note: "Assumed 13,000 km per year — roughly the French average for a private car."
+
+      - key: daily_km
+        step: 2
+        label: On a typical day, how far do you drive?
+        help: Commute, school run, shopping — a normal weekday, not holidays.
+        options:
+          - {id: lt30, label: under 30 km, value: {min: 10, max: 30},
+             insight: "Your typical day uses under a tenth of a modern electric car's range — most owners in your case plug in once or twice a week."}
+          - {id: d30_80, label: 30–80 km, value: {min: 30, max: 80},
+             insight: "A 30–80 km day is covered by one night on an ordinary home socket — no special installation needed."}
+          - {id: d80_150, label: 80–150 km, value: {min: 80, max: 150},
+             insight: "Even 80–150 km a day is one overnight charge. A wallbox refills it in a few hours."}
+          - {id: gt150, label: over 150 km, value: {min: 150, max: 250},
+             insight: "At over 150 km a day, a wallbox at home is the one thing to plan — then every morning starts full."}
+          - {id: unknown, label: It varies a lot, unknown: true}
+        default: varies
+
+      - key: longest_trip
+        step: 2
+        label: Your longest trip, a few times a year?
+        help: Holidays, family visits. We'll show exactly how many charging stops it takes in each car.
+        field: range_km
+        options:
+          - {id: lt300, label: under 300 km, value: 250}
+          - {id: t300_600, label: 300–600 km, value: 500, rule: {gte: 300}}
+          - {id: gt600, label: over 600 km, value: 800, rule: {gte: 400},
+             insight: "On 600 km+ trips, fast-charging speed matters as much as range. The stops below show both."}
+          - {id: unknown, label: I rarely drive far, unknown: true}
+
+      - key: home_charging
+        step: 2
+        label: Where does the car sleep at night?
+        help: Charging where the car already parks is the cheapest and easiest way to drive electric.
+        options:
+          - {id: home, label: House with a garage or driveway, value: home,
+             insight: "Home charging is the cheapest energy a car can run on: plug in at night, leave full every morning."}
+          - {id: flat, label: Flat with a private parking space, value: home,
+             insight: "In France, tenants and co-owners have the right to have a charger installed for their own parking space (\"droit à la prise\"); the building can only refuse for a serious and legitimate reason."}
+          - {id: work, label: In the street — but I can charge at work, value: work,
+             insight: "Charging at work turns your parking time into range. Ask your employer about their charging terms."}
+          - {id: neither, label: In the street, value: none,
+             insight: "Without a charger at home you'll use public charging. It costs more than home charging, and the savings below use home prices."}
+          - {id: unknown, label: Not sure yet, unknown: true}
+        default: unknown
+
+      - key: seats_needed
+        step: 2
+        label: Who usually travels with you?
+        field: seats
+        options:
+          - {id: two, label: Mostly alone or with one person, value: 2}
+          - {id: family, label: A family of up to 5, value: 5}
+          - {id: seven, label: 6 or 7 people, value: 7, rule: {gte: 7}}
+          - {id: unknown, label: It depends, unknown: true}
+
+      # ---------------------------------------------------------------- step 3: paying
+      - key: payment
+        step: 3
+        label: How would you like to pay?
+        help: Most new cars in France are leased, so we can match a monthly budget as well as a total.
+        options:
+          - {id: cash, label: Pay in full, value: cash}
+          - {id: loan, label: With a car loan, value: loan}
+          - {id: lease, label: Leasing (LOA / LLD), value: lease}
+          - {id: unknown, label: Not decided yet, unknown: true}
+        default: undecided
+
       - key: budget
-        label: Budget for the new car?
-        help: The list price in France, before any bonus.
+        step: 3
+        when: {payment: [cash, loan, unknown]}
+        label: Your budget for the car?
+        help: The list price in France, before any bonus or trade-in.
         field: price_fr
         options:
           - {id: lt20, label: under €20,000, value: {max: 20000}, rule: {lte: 20000}}
           - {id: b20_30, label: "€20,000–30,000", value: {min: 20000, max: 30000}, rule: {lte: 30000}}
           - {id: b30_40, label: "€30,000–40,000", value: {min: 30000, max: 40000}, rule: {lte: 40000}}
-          - {id: gt40, label: over €40,000, value: {min: 40000}}
+          - {id: b40_60, label: "€40,000–60,000", value: {min: 40000, max: 60000}, rule: {lte: 60000}}
+          - {id: gt60, label: over €60,000, value: {min: 60000}}
           - {id: unknown, label: I don't know yet, unknown: true}
-      - key: km_per_year
-        label: How much do you drive per year?
+
+      - key: budget_month
+        step: 3
+        when: {payment: [lease]}
+        label: Your monthly budget?
+        help: What you'd pay per month on a lease, insurance not included.
+        field: price_fr
+        assumption: "A monthly budget is matched to cars listed at about 80× that amount (a typical 4-year lease with a deposit). The exact offer depends on the dealer."
         options:
-          - {id: lt8, label: under 8,000 km, value: {min: 4000, max: 8000}}
-          - {id: k8_15, label: "8,000–15,000 km", value: {min: 8000, max: 15000}}
-          - {id: k15_25, label: "15,000–25,000 km", value: {min: 15000, max: 25000}}
-          - {id: gt25, label: over 25,000 km, value: {min: 25000, max: 35000}}
-          - {id: unknown, label: I don't know, unknown: true}
-        default: 13000
-        default_note: "Assumed 13,000 km per year — roughly the French average for a private car."
-      - key: home_charging
-        label: Can you charge at home or at work?
-        options:
-          - {id: home, label: At home, value: home}
-          - {id: work, label: At work, value: work}
-          - {id: neither, label: Neither, value: none}
-          - {id: unknown, label: Not sure yet, unknown: true}
-        default: unknown
+          - {id: lt250, label: under €250 a month, value: {max: 250}, rule: {lte: 20000}}
+          - {id: m250_400, label: "€250–400 a month", value: {min: 250, max: 400}, rule: {lte: 32000}}
+          - {id: m400_600, label: "€400–600 a month", value: {min: 400, max: 600}, rule: {lte: 48000}}
+          - {id: gt600, label: over €600 a month, value: {min: 600}}
+          - {id: unknown, label: I don't know yet, unknown: true}
 
     refine:
       - key: body_type
-        label: What kind of car?
+        label: Which shape suits you?
         field: body_type
         options:
-          - {id: city, label: Small city car, value: city, rule: {in: [city]}}
-          - {id: family, label: Family car / estate, value: family, rule: {in: [family]}}
-          - {id: suv, label: SUV, value: suv, rule: {in: [suv]}}
-          - {id: sporty, label: Sporty, value: sporty, rule: {in: [sporty]}}
-          - {id: van, label: Van / people carrier, value: van, rule: {in: [van]}}
+          - {id: city, label: Compact city car, value: city, rule: {in: [city]}}
+          - {id: family, label: Hatchback or estate, value: family, rule: {in: [family]}}
+          - {id: suv, label: SUV / crossover, value: suv, rule: {in: [suv]}}
+          - {id: sporty, label: Sporty / coupé, value: sporty, rule: {in: [sporty]}}
+          - {id: van, label: People carrier / van, value: van, rule: {in: [van]}}
           - {id: any, label: No preference, value: any}
+      - key: fast_charging
+        label: How quickly should it charge on the motorway?
+        help: "Faster charging = shorter stops on long trips."
+        field: dc_kw
+        options:
+          - {id: dc100, label: "100 kW or more (≈ 30 min stop)", value: 100, rule: {gte: 100}}
+          - {id: dc150, label: "150 kW or more (≈ 20 min stop)", value: 150, rule: {gte: 150}}
+          - {id: any, label: Doesn't matter much, value: any}
       - key: made_in
-        label: Where should it be made?
-        help: Where the cars sold in France are built — it can change the incentives you get.
+        label: Does it matter where it's built?
+        help: Where the cars sold in France are built. It can change the incentives you're entitled to.
         field: factory_country
         options:
           - {id: europe, label: Europe, value: europe,
@@ -66,18 +230,3 @@ domains:
           - {id: usa, label: USA / Mexico, value: usa, rule: {in: [US, MX]}}
           - {id: china, label: China, value: china, rule: {in: [CN]}}
           - {id: any, label: No preference, value: any}
-      - key: range
-        label: How far do you need to go on one charge?
-        field: range_km
-        options:
-          - {id: r300, label: "300 km or more", value: 300, rule: {gte: 300}}
-          - {id: r400, label: "400 km or more", value: 400, rule: {gte: 400}}
-          - {id: r500, label: "500 km or more", value: 500, rule: {gte: 500}}
-          - {id: any, label: Doesn't matter much, value: any}
-      - key: fast_charging
-        label: How fast should it charge on the motorway?
-        field: dc_kw
-        options:
-          - {id: dc100, label: "100 kW or more", value: 100, rule: {gte: 100}}
-          - {id: dc150, label: "150 kW or more (≈ 20 min 10→80 %)", value: 150, rule: {gte: 150}}
-          - {id: any, label: Doesn't matter much, value: any}
