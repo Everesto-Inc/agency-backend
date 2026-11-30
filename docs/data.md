@@ -16,6 +16,209 @@ Production: OCI HeatWave MySQL. Schema = `migrations/NNNN_*.sql`, applied by the
 | `country_level_info`, `ev_model_specs`, `ev_research_runs` | verified EV facts (cached) and the EV audit log | EV Helper |
 | `product_offers` | verified offer seen (price history) | Product Finder |
 | `eval_cases`, `eval_runs`, `eval_results`, `drift_reports` | evaluation data | quality worker, feedback |
+| `images` | stored picture (web or upload): object key in the bucket, owner, chat | edge, EV Helper |
+| `guardrail_events` | blocked / flagged input or output (kind, action, detail) | every service |
+| `settings_versions`, `settings_drafts` | live config override per section · draft waiting to be applied | Admin → Settings |
+| `eval_datasets`, `config_tests` | uploaded test set (versioned, in the bucket) · a draft tested on a dataset | Admin → Experiments |
+| `ev_catalog` | EV variant from Open EV Data (battery, range, AC/DC, charging curve) | EV knowledge base job |
+| `skill_versions`, `skill_files`, `skills` | installed skill version · its files · which version is active for which assistant | Admin → Skills |
+| `catalog_facts` | one verified fact about a catalogue entity, with source, quote and review status | data enrichment |
+| `enrichment_queue` | one value to look up (entity × field), with priority and claim | advisor, nightly job |
+| `user_preferences` | one saved answer ("About you") per user × domain × key | advisor, account |
+| `demand_stats` | anonymous weekly count per category of what people looked for | advisor |
+
+### How the tables relate
+
+Read it in five groups. Solid lines are **real foreign keys** (the database enforces them; deleting a user deletes
+their rows — *ON DELETE CASCADE*, that's how "delete my account" erases everything). Dotted lines are **logical
+links** by id (no foreign key on purpose: these tables are written by other services or kept after the user is gone).
+
+```mermaid
+erDiagram
+  users ||--o{ refresh_tokens : "user_id (FK, cascade)"
+  users ||--o{ conversations : "user_id (FK, cascade)"
+  users ||--o{ agent_runs : "user_id (FK, cascade)"
+  users ||--o{ usage_daily : "user_id (FK, cascade)"
+  users ||--o{ ev_research_runs : "user_id (FK, cascade)"
+  users ||--o{ user_preferences : "user_id (FK, cascade)"
+  conversations ||..o{ agent_runs : "id = session_id (logical)"
+  agent_runs ||..o{ llm_calls : "request_id (logical)"
+  agent_runs ||..o{ images : "request_id / session_id (logical)"
+  agent_runs ||..o{ guardrail_events : "request_id (logical)"
+  agent_runs ||..o| eval_cases : "source_request_id (from 👍/👎)"
+  agent_runs ||..o| eval_results : "request_id (online judging)"
+
+  users {
+    char36 id PK
+    varchar email UK
+    varchar hashed_password
+    varchar role "user | admin | service"
+    varchar plan "none | free | pro | internal"
+    datetime plan_expires_at
+    bool is_active
+  }
+  refresh_tokens {
+    bigint id PK
+    char36 user_id FK
+    char64 token_hash UK
+    char36 family_id "rotation family"
+    datetime expires_at
+    datetime revoked_at
+  }
+  conversations {
+    varchar id PK "= chat session_id"
+    char36 user_id PK, FK
+    varchar title
+    bool pinned
+    int turns
+    text summary
+  }
+  agent_runs {
+    varchar request_id PK
+    char36 user_id FK
+    varchar topic
+    varchar session_id
+    mediumtext prompt "PII-redacted, nulled after 30 days"
+    mediumtext answer
+    varchar status
+    decimal cost_usd
+    smallint feedback_score
+  }
+  llm_calls {
+    bigint id PK
+    varchar request_id
+    varchar client_id "edge | topic | quality"
+    varchar model
+    varchar tier
+    decimal cost_usd
+    int latency_ms
+  }
+  usage_daily {
+    char36 user_id PK, FK
+    varchar topic PK
+    date day PK
+    int runs
+    decimal cost_usd
+  }
+  user_preferences {
+    char36 user_id FK
+    varchar domain
+    varchar pref_key
+    json value
+    varchar source "form | chat | account | default"
+  }
+```
+
+```mermaid
+erDiagram
+  eval_runs ||--o{ eval_results : "eval_run_id (FK, cascade) — offline"
+  eval_cases ||..o{ eval_results : "case_id (logical)"
+  eval_datasets ||--o{ config_tests : "dataset_id"
+  settings_drafts ||..o{ config_tests : "draft_id — test a draft before applying"
+  settings_drafts ||..o{ settings_versions : "applied → one version per section"
+  skill_versions ||--o{ skill_files : "version_id (FK, cascade)"
+  skills }o--|| skill_versions : "active_version_id (FK)"
+
+  eval_runs {
+    bigint id PK
+    varchar kind
+    varchar topic
+    decimal pass_rate
+    bool gate_passed
+  }
+  eval_results {
+    bigint id PK
+    varchar kind "offline | online"
+    bigint eval_run_id FK
+    varchar request_id
+    bool passed
+    decimal judge_score
+  }
+  eval_cases {
+    bigint id PK
+    varchar topic
+    varchar source_request_id UK
+    varchar label
+    varchar status
+    json checks
+  }
+  settings_drafts {
+    bigint id PK
+    json content
+    json based_on
+    varchar status
+  }
+  settings_versions {
+    bigint id PK
+    varchar name
+    json content
+    varchar author
+  }
+  skill_versions {
+    bigint id PK
+    varchar name
+    int version
+    char40 commit_sha
+  }
+  skills {
+    varchar name PK
+    bigint active_version_id FK
+    bool enabled
+    json assistants
+  }
+```
+
+```mermaid
+erDiagram
+  ev_catalog ||..o{ catalog_facts : "make|model = entity (logical)"
+  catalog_facts ||..o| enrichment_queue : "entity × field to (re)verify"
+  user_preferences ||..o{ demand_stats : "anonymised: no user id"
+  country_level_info {
+    varchar country_code
+    varchar metric "electricity / petrol / diesel price"
+    decimal value
+    bool official
+  }
+  ev_catalog {
+    bigint id PK
+    varchar make
+    varchar model
+    decimal usable_battery_kwh
+    int est_range_km
+    decimal dc_max_kw
+    json charging_curve
+  }
+  catalog_facts {
+    bigint id PK
+    varchar domain
+    varchar entity "kia|ev3"
+    varchar field
+    json value
+    varchar source_url
+    varchar quote
+    varchar status "verified | needs_review | rejected"
+  }
+  enrichment_queue {
+    bigint id PK
+    varchar entity
+    varchar field
+    varchar reason
+    int priority
+    varchar status
+    char32 claim_token
+  }
+  demand_stats {
+    date week
+    varchar domain
+    varchar category
+    int count
+  }
+```
+
+**Why logical links and not foreign keys everywhere?** `llm_calls` is written by the model gateway, `agent_runs`
+by the topic services — each service owns its tables and must not fail because another one's row isn't there yet.
+Usage and quality data must also outlive a deleted conversation (costs are still real). Personal data hangs off `users`
+with real foreign keys, so deleting a user deletes it with them; the rest is removed by the account-deletion code.
 
 Rules:
 
