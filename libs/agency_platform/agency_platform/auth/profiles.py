@@ -151,6 +151,14 @@ INSERT_SQL = (
 )
 
 
+CREATE_ONCE_SQL = (
+    "INSERT INTO user_profiles (user_id, first_name, last_name, date_of_birth, occupation, occupation_other, "
+    "organization, country, use_cases, referral, terms_accepted_at) "
+    "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, UTC_TIMESTAMP(6)) "
+    "ON DUPLICATE KEY UPDATE user_id = user_id"
+)
+
+
 class ProfileRepository:
     def __init__(self, db: Database) -> None:
         self._db = db
@@ -161,10 +169,7 @@ class ProfileRepository:
 
     async def create(self, user_id: str, p: ProfileIn) -> ProfileOut:
         """First profile of an existing account (accounts from before sign-up asked for one). Terms accepted now."""
-        await self._db.execute(
-            INSERT_SQL + " ON DUPLICATE KEY UPDATE user_id = user_id",   # a double submit is a no-op
-            (user_id, *_values(p)),
-        )
+        await self._db.execute(CREATE_ONCE_SQL, (user_id, *_values(p)))   # a double submit is a no-op
         return await self.get(user_id)  # type: ignore[return-value]
 
     async def update(self, user_id: str, p: ProfileFields) -> ProfileOut | None:
