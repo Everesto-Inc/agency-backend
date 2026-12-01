@@ -351,3 +351,32 @@ async def test_ev_candidates_join_catalogue_facts_and_electricity_price(db):
     await prefs.set_many(user.id, "general", {"country": "FR"}, "chat")
     assert [(d, p.key) for d, p in await prefs.all(user.id)] == [("ev", "budget"), ("general", "country")]
     await accounts.erase(user.id)
+
+
+async def test_sign_up_profile_is_atomic_editable_listed_and_erased(db):
+    from agency_platform.auth.profiles import ProfileFields, ProfileIn, ProfileRepository
+    accounts, profiles = AccountRepository(db), ProfileRepository(db)
+    fields = {"first_name": "Nguyễn", "last_name": "O'Neil", "date_of_birth": "1996-04-12", "occupation": "student",
+              "organization": "Sorbonne", "country": "FR", "use_cases": ["ev", "finance"]}
+    email = f"it-{uuid.uuid4().hex[:8]}@example.test"
+    acct = await accounts.create(email, "correct horse battery", plan="none", profile=ProfileIn(**fields, accept_terms=True))
+    got = await profiles.get(acct.id)
+    assert got and got.first_name == "Nguyễn" and got.use_cases == ["ev", "finance"] and got.terms_accepted_at
+
+    # a duplicate email: no second account and no orphan profile (one transaction)
+    before = await db.fetchval("SELECT COUNT(*) AS n FROM user_profiles")
+    with pytest.raises(ConflictError):
+        await accounts.create(email, "correct horse battery", plan="none", profile=ProfileIn(**fields, accept_terms=True))
+    assert await db.fetchval("SELECT COUNT(*) AS n FROM user_profiles") == before
+
+    edited = await profiles.update(acct.id, ProfileFields(**fields | {"occupation": "other", "occupation_other": "Pilot",
+                                                                      "use_cases": []}))
+    assert edited and edited.occupation_other == "Pilot" and edited.use_cases == []
+    assert (await profiles.create(acct.id, ProfileIn(**fields, accept_terms=True))).occupation == "other"  # no-op
+
+    listed = {r["email"]: r for r in await accounts.list_accounts("none", 500)}
+    assert listed[email]["first_name"] == "Nguyễn" and listed[email]["occupation"] == "other"
+    assert (await accounts.export(acct.id))["profile"]["last_name"] == "O'Neil"
+
+    await accounts.erase(acct.id)                                             # ON DELETE CASCADE
+    assert await profiles.get(acct.id) is None

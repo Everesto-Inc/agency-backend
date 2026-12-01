@@ -3,7 +3,8 @@
 ## MySQL
 
 Local: MySQL 8.4 in compose (started with HeatWave's defaults: primary key required, UTC, utf8mb4).
-Production: OCI HeatWave MySQL. Schema = `migrations/NNNN_*.sql`, applied by the `migrate` job.
+Production: OCI HeatWave MySQL. Schema = `migrations/NNNN_*.sql`, applied by the `migrate` job — and, for a
+fresh database, the CREATE-only **`migrations/baseline.sql`** (see *Schema: migrations and the baseline* below).
 
 | Table | One row per | Written by |
 |---|---|---|
@@ -242,6 +243,28 @@ Rules:
   and each topic's `repository.py`). Routes and agents call repositories — never SQL.
 - Migrations are **forward-only and re-runnable** (MySQL DDL isn't transactional). Never edit an applied
   migration; add `NNNN_next.sql`.
+
+### Schema: migrations and the baseline
+
+```mermaid
+flowchart TD
+  J[agency-migrate Job · every Sync] --> Q{database empty?}
+  Q -->|"yes (new environment)"| B["baseline.sql in one step<br/>29 × CREATE TABLE + seed rows"]
+  B --> R["record 0001 … 0020 as applied<br/>(each file's checksum)"]
+  Q -->|"no (dev today)"| N[apply only the numbered files not yet applied]
+  R --> N
+  N --> C{an applied file was edited?}
+  C -->|yes| X[stop: Sync fails, old version keeps running]
+  C -->|no| OK[done]
+```
+
+| | |
+|---|---|
+| **`baseline.sql`** | the whole schema as **CREATE TABLE only** (no ALTER), tables ordered so every foreign key points at a table above it, plus seed rows (the system enrichment account). The header `-- baseline: 0020_user_profiles` names the last migration folded in |
+| **Generated, never hand-written** | `scripts/schema_baseline.py` runs every migration on an empty scratch MySQL and writes what MySQL itself reports (`SHOW CREATE TABLE`). Hand-merging ALTERs is how schemas drift |
+| **Proven equal** | `tests/test_schema_baseline.py` builds one database from the migrations and one from the baseline and compares every table, the seed rows and the recorded checksums (needs two empty MySQL databases; the file checks run in CI) |
+| **History is never rewritten** | an existing database never gets the baseline, and an applied file that changes still stops the run (checksum) — dev keeps its data |
+| **New change** | add `NNNN_next.sql` as usual (it runs after the baseline on a new database). From time to time regenerate the baseline so new environments stay CREATE-only |
 - Timestamps are UTC (`DATETIME(6)`), money is `DECIMAL`, ids are UUID strings.
 
 ## Chat memory
