@@ -81,24 +81,9 @@ class Executor:
     def plan(
         self, decision: RouteDecision, models: ModelsFile, needs: set[str], canary_key: str = ""
     ) -> list[Candidate]:
-        tiers = [decision.tier]
-        if models.routing.escalate_on_error:
-            t = decision.tier
-            for _ in range(models.routing.max_escalations):
-                nxt = t.escalate()
-                if nxt == t or nxt.rank > decision.ceiling.rank:
-                    break
-                tiers.append(nxt)
-                t = nxt
-        seen: set[str] = set()
-        out: list[Candidate] = []
-        canary = models.canary_for(decision.tier)
-        if canary and bucket("canary", canary_key, decision.tier.value) < canary.percent:
-            spec = models.models[canary.model]
-            if self._usable(spec, needs):
-                seen.add(canary.model)
-                out.append((decision.tier, canary.model, spec, True))
-        for tier in tiers:
+        out: list[Candidate] = self._canary(decision, models, needs, canary_key)
+        seen: set[str] = {c[1] for c in out}
+        for tier in _tiers(decision, models):
             for model_id in models.tiers[tier]:
                 spec = models.models[model_id]
                 if model_id in seen or not self._usable(spec, needs):
@@ -110,6 +95,14 @@ class Executor:
                 f"No enabled model with a configured API key for tier '{decision.tier}' (needs: {sorted(needs)})"
             )
         return out
+
+    def _canary(self, decision: RouteDecision, models: ModelsFile, needs: set[str], key: str) -> list[Candidate]:
+        """The tier's canary model first, for its share of requests (stable per key)."""
+        canary = models.canary_for(decision.tier)
+        if not canary or bucket("canary", key, decision.tier.value) >= canary.percent:
+            return []
+        spec = models.models[canary.model]
+        return [(decision.tier, canary.model, spec, True)] if self._usable(spec, needs) else []
 
     def _cost(self, spec: ModelSpec, response: Any, pt: int, ct: int) -> float:
         explicit = spec.cost(pt, ct)
@@ -155,6 +148,17 @@ class Executor:
             **{k: v for k, v in params.items() if k in PASSTHROUGH_PARAMS},
         }
 
+    async def _failed(self, exc: Exception, meta: CallMeta, decision: RouteDecision, cand: Candidate, attempt: int,
+                      started: float, streamed: bool) -> None:
+        """Record a failed attempt; a request the provider rejects outright (fatal) stops the fallback."""
+        tier, model_id, _, is_canary = cand
+        await self._recorder.record(
+            self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, (0, 0), 0.0,
+                         started, streamed, canary=is_canary)
+        )
+        if self._is_fatal(exc):
+            raise BadRequestError(f"Request rejected by model provider: {_short(exc)}") from exc
+
     @staticmethod
     def _is_fatal(exc: Exception) -> bool:
         return isinstance(exc, _FATAL) and not isinstance(exc, _RETRYABLE_BAD_REQUEST)
@@ -169,27 +173,16 @@ class Executor:
 
         key = None
         if self._cache is not None and cacheable(params, models.cache):
-            tier, model_id, spec, is_canary = candidates[0]
-            key = cache_key(model_id, messages, {k: v for k, v in params.items() if k in PASSTHROUGH_PARAMS})
-            started = time.perf_counter()
-            if (hit := await self._cache.get(key)) is not None:
-                await self._recorder.record(self._record(
-                    meta, decision, tier, model_id, 0, "success", None, (0, 0), 0.0, started, False,
-                    canary=is_canary, cached=True,
-                ))
-                return litellm.ModelResponse(**hit), Outcome(model_id, spec, tier, 0, canary=is_canary, cached=True)
+            key = cache_key(candidates[0][1], messages, {k: v for k, v in params.items() if k in PASSTHROUGH_PARAMS})
+            if (cached := await self._cached(key, candidates[0], decision, meta)) is not None:
+                return cached
 
         for attempt, (tier, model_id, spec, is_canary) in enumerate(candidates, start=1):
             started = time.perf_counter()
             try:
                 resp = await litellm.acompletion(**self._kwargs(spec, messages, params, meta, decision, models))
             except Exception as exc:
-                await self._recorder.record(
-                    self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, (0, 0), 0.0,
-                                 started, False, canary=is_canary)
-                )
-                if self._is_fatal(exc):
-                    raise BadRequestError(f"Request rejected by model provider: {_short(exc)}") from exc
+                await self._failed(exc, meta, decision, (tier, model_id, spec, is_canary), attempt, started, False)
                 logger.warning("model attempt failed", extra={"model": model_id, "error": type(exc).__name__})
                 last = exc
                 continue
@@ -204,6 +197,20 @@ class Executor:
                 await self._cache.put(key, resp.model_dump(exclude_none=True), models.cache)  # type: ignore[union-attr]
             return resp, Outcome(model_id=model_id, spec=spec, tier=tier, attempts=attempt, canary=is_canary)
         raise ServiceUnavailableError(f"All candidate models failed ({type(last).__name__ if last else 'none'})")
+
+    async def _cached(self, key: str, planned: Candidate, decision: RouteDecision,
+                      meta: CallMeta) -> tuple[Any, Outcome] | None:
+        """The planned model's cached answer (recorded as a free, cached call), or None."""
+        tier, model_id, spec, is_canary = planned
+        started = time.perf_counter()
+        hit = await self._cache.get(key)  # type: ignore[union-attr]
+        if hit is None:
+            return None
+        await self._recorder.record(self._record(
+            meta, decision, tier, model_id, 0, "success", None, (0, 0), 0.0, started, False,
+            canary=is_canary, cached=True,
+        ))
+        return litellm.ModelResponse(**hit), Outcome(model_id, spec, tier, 0, canary=is_canary, cached=True)
 
     # ---------------------------------------------------------------- streaming
     async def stream(
@@ -223,12 +230,7 @@ class Executor:
                 last = RuntimeError("empty stream")
                 continue
             except Exception as exc:
-                await self._recorder.record(
-                    self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, (0, 0), 0.0,
-                                 started, True, canary=is_canary)
-                )
-                if self._is_fatal(exc):
-                    raise BadRequestError(f"Request rejected by model provider: {_short(exc)}") from exc
+                await self._failed(exc, meta, decision, (tier, model_id, spec, is_canary), attempt, started, True)
                 last = exc
                 continue
             outcome = Outcome(model_id=model_id, spec=spec, tier=tier, attempts=attempt, canary=is_canary)
@@ -243,14 +245,8 @@ class Executor:
         try:
             chunk = first
             while True:
-                usage = getattr(chunk, "usage", None)
-                if usage:
-                    pt = int(getattr(usage, "prompt_tokens", 0) or pt)
-                    ct = int(getattr(usage, "completion_tokens", 0) or ct)
-                for choice in getattr(chunk, "choices", None) or []:
-                    delta = getattr(choice, "delta", None)
-                    if delta is not None and getattr(delta, "content", None):
-                        text.append(delta.content)
+                pt, ct = _chunk_usage(chunk, pt, ct)
+                text.extend(_chunk_text(chunk))
                 yield chunk
                 try:
                     chunk = await iterator.__anext__()
@@ -263,19 +259,55 @@ class Executor:
             if pt == 0:  # provider didn't report usage: estimate rather than bill zero
                 pt = _estimate(outcome.spec.litellm_model, messages=messages)
                 ct = _estimate(outcome.spec.litellm_model, text="".join(text))
-            cost = outcome.spec.cost(pt, ct)
-            if cost is None:
-                try:
-                    in_cost, out_cost = litellm.cost_per_token(
-                        model=outcome.spec.litellm_model, prompt_tokens=pt, completion_tokens=ct
-                    )
-                    cost = float(in_cost + out_cost)
-                except Exception:
-                    cost = 0.0
+            cost = _stream_cost(outcome.spec, pt, ct)
             await self._recorder.record(
                 self._record(meta, decision, outcome.tier, outcome.model_id, outcome.attempts, status,
                              error, (pt, ct), cost, started, True, canary=outcome.canary)
             )
+
+
+def _tiers(decision: RouteDecision, models: ModelsFile) -> list[Tier]:
+    """The planned tier, then (when enabled) up to max_escalations stronger ones within the plan's ceiling."""
+    tiers = [decision.tier]
+    if not models.routing.escalate_on_error:
+        return tiers
+    t = decision.tier
+    for _ in range(models.routing.max_escalations):
+        nxt = t.escalate()
+        if nxt == t or nxt.rank > decision.ceiling.rank:
+            break
+        tiers.append(nxt)
+        t = nxt
+    return tiers
+
+
+def _chunk_usage(chunk: Any, pt: int, ct: int) -> tuple[int, int]:
+    """Token counts reported by a stream chunk (usually only the last one), else the ones so far."""
+    usage = getattr(chunk, "usage", None)
+    if not usage:
+        return pt, ct
+    return int(getattr(usage, "prompt_tokens", 0) or pt), int(getattr(usage, "completion_tokens", 0) or ct)
+
+
+def _chunk_text(chunk: Any) -> list[str]:
+    out = []
+    for choice in getattr(chunk, "choices", None) or []:
+        delta = getattr(choice, "delta", None)
+        if delta is not None and getattr(delta, "content", None):
+            out.append(delta.content)
+    return out
+
+
+def _stream_cost(spec: ModelSpec, pt: int, ct: int) -> float:
+    """models.yaml prices, else litellm's price list, else 0."""
+    cost = spec.cost(pt, ct)
+    if cost is not None:
+        return cost
+    try:
+        in_cost, out_cost = litellm.cost_per_token(model=spec.litellm_model, prompt_tokens=pt, completion_tokens=ct)
+        return float(in_cost + out_cost)
+    except Exception:
+        return 0.0
 
 
 def _needs(params: dict[str, Any]) -> set[str]:

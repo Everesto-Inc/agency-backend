@@ -12,6 +12,7 @@ an install needs 4).
 import asyncio
 import posixpath
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -133,6 +134,49 @@ def screen(files: dict[str, str]) -> list[dict[str, Any]]:
     return out
 
 
+async def _licence(http: httpx.AsyncClient, repo_path: str, allowed: Sequence[str]) -> str:
+    """The repo's SPDX licence id ("none" without one) — refused unless config/skills.yaml allows it."""
+    lic = await get_json(http, f"{repo_path}/license", allow_404=True)
+    licence = ((lic or {}).get("license") or {}).get("spdx_id") or "none"
+    if licence not in allowed:
+        raise SkillInstallError(f"Licence {licence!r} is not on the allowed list "
+                                f"({', '.join(allowed)}) — config/skills.yaml")
+    return licence
+
+
+def _select(blobs: list[tuple[str, int]], max_files: int,
+            max_total_bytes: int) -> tuple[list[tuple[str, int]], list[dict[str, str]]]:
+    """Pure: the files to download (SKILL.md first) within the file / size limits, and the skipped ones + why."""
+    keep: list[tuple[str, int]] = []
+    skipped: list[dict[str, str]] = []
+    total = 0
+    for rel, size in sorted(blobs, key=lambda b: (b[0] != SKILL_FILE, b[0])):
+        reason = classify(rel, size)
+        if reason is None and len(keep) >= max_files:
+            reason = f"over the limit of {max_files} files"
+        if reason is None and total + size > max_total_bytes:
+            reason = f"over the total size limit ({max_total_bytes:,} bytes)"
+        if reason:
+            skipped.append({"path": rel, "reason": reason})
+        else:
+            keep.append((rel, size))
+            total += size
+    return keep, skipped
+
+
+async def _download(http: httpx.AsyncClient, sem: asyncio.Semaphore, base: str, prefix: str,
+                    rel: str) -> tuple[str, str | None]:
+    """One file as UTF-8 text (None when it can't be fetched or decoded)."""
+    async with sem:
+        try:
+            r = await http.get(base + quote(prefix + rel), timeout=20, headers={"User-Agent": _HEADERS["User-Agent"]})
+            if r.status_code != 200:
+                return rel, None
+            return rel, r.content.decode("utf-8")
+        except (httpx.HTTPError, UnicodeDecodeError):
+            return rel, None
+
+
 async def fetch_skill(http: httpx.AsyncClient, url: str) -> FetchedSkill:
     cfg = skills_config()
     src = parse_github_url(url)
@@ -140,11 +184,7 @@ async def fetch_skill(http: httpx.AsyncClient, url: str) -> FetchedSkill:
     ref = src.ref or (await get_json(http, repo_path))["default_branch"]
     commit = await get_json(http, f"{repo_path}/commits/{quote(ref, safe='')}")
     sha = commit["sha"]
-    lic = await get_json(http, f"{repo_path}/license", allow_404=True)
-    licence = ((lic or {}).get("license") or {}).get("spdx_id") or "none"
-    if licence not in cfg.allowed_licences:
-        raise SkillInstallError(f"Licence {licence!r} is not on the allowed list "
-                                f"({', '.join(cfg.allowed_licences)}) — config/skills.yaml")
+    licence = await _licence(http, repo_path, cfg.allowed_licences)
     tree = await get_json(http, f"{repo_path}/git/trees/{sha}?recursive=1")
     prefix = f"{src.path}/" if src.path else ""
     blobs = [(t["path"][len(prefix):], int(t.get("size") or 0)) for t in tree.get("tree", [])
@@ -152,36 +192,12 @@ async def fetch_skill(http: httpx.AsyncClient, url: str) -> FetchedSkill:
     if not any(rel == SKILL_FILE for rel, _ in blobs):
         raise SkillInstallError(f"No SKILL.md in {src.path or 'the repo root'} — link the skill's own folder")
 
-    keep: list[tuple[str, int]] = []
-    skipped: list[dict[str, str]] = []
-    total = 0
-    for rel, size in sorted(blobs, key=lambda b: (b[0] != SKILL_FILE, b[0])):
-        reason = classify(rel, size)
-        if reason is None and len(keep) >= cfg.max_files:
-            reason = f"over the limit of {cfg.max_files} files"
-        if reason is None and total + size > cfg.max_total_bytes:
-            reason = f"over the total size limit ({cfg.max_total_bytes:,} bytes)"
-        if reason:
-            skipped.append({"path": rel, "reason": reason})
-        else:
-            keep.append((rel, size))
-            total += size
-
+    keep, skipped = _select(blobs, cfg.max_files, cfg.max_total_bytes)
     sem = asyncio.Semaphore(8)
-
-    async def download(rel: str) -> tuple[str, str | None]:
-        async with sem:
-            try:
-                r = await http.get(f"{RAW}/{src.owner}/{src.repo}/{sha}/{quote(prefix + rel)}", timeout=20,
-                                   headers={"User-Agent": _HEADERS["User-Agent"]})
-                if r.status_code != 200:
-                    return rel, None
-                return rel, r.content.decode("utf-8")
-            except (httpx.HTTPError, UnicodeDecodeError):
-                return rel, None
+    base = f"{RAW}/{src.owner}/{src.repo}/{sha}/"
 
     files: dict[str, str] = {}
-    for rel, text in await asyncio.gather(*(download(rel) for rel, _ in keep)):
+    for rel, text in await asyncio.gather(*(_download(http, sem, base, prefix, rel) for rel, _ in keep)):
         if text is None:
             skipped.append({"path": rel, "reason": "could not be read as UTF-8 text"})
         else:

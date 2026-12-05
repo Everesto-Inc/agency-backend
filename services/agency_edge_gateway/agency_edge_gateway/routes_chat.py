@@ -97,6 +97,37 @@ def _gateway_client(user: AuthenticatedUser, request: Request) -> ModelGatewayCl
     return ModelGatewayClient(settings.model_gateway_url, token, request.app.state.http)
 
 
+async def _choose(body: ChatBody, prompt: str, request: Request, user: AuthenticatedUser,
+                  enabled: dict) -> TopicChoice:
+    """The topic asked for explicitly, else triage (keywords, then a cheap LLM call only when unclear)."""
+    if body.topic:
+        if body.topic not in enabled:
+            raise BadRequestError(f"Unknown topic '{body.topic}'", available=list(enabled))
+        return TopicChoice(body.topic, 1.0, "explicit", {})
+    # Only spend an LLM classification call if the user can run *something*.
+    llm = _gateway_client(user, request) if user.plan_config.topics else None
+    conv = await ConversationRepository(get_db()).get(user.id, body.session_id)
+    history = await SessionStore(get_redis()).history(user.id, body.session_id)   # triage reads the chat
+    choice = await choose_topic(prompt, llm, last_topic=(conv or {}).get("last_topic"), history=history,
+                                skills=await _enabled_skills())
+    if (choice.direct or choice.out_of_scope) and choice.topic is None:   # new chat: any assistant the plan has
+        choice = replace(choice, topic=next((t for t in enabled if user.plan_config.allows_topic(t)), None))
+    if choice.topic is None:
+        raise BadRequestError(
+            "Couldn't tell which assistant fits this request. Pick one explicitly via 'topic'.",
+            available=list(enabled),
+        )
+    return choice
+
+
+async def _post_topic(http: httpx.AsyncClient, topic: str, target: str, payload: dict, headers: dict,
+                      http_timeout: httpx.Timeout) -> httpx.Response:
+    try:
+        return await http.post(target, json=payload, headers=headers, timeout=http_timeout)
+    except httpx.HTTPError as exc:
+        raise ServiceUnavailableError(f"Topic '{topic}' unavailable") from exc
+
+
 @router.post(
     "",
     summary="Ask anything (auto-routed to the right assistant)",
@@ -124,25 +155,7 @@ async def chat(body: ChatBody, request: Request, user: CurrentUser):
             await guardrail("upload_refused", "blocked", detail=exc.message[:120])
             raise
 
-    if body.topic:
-        if body.topic not in enabled:
-            raise BadRequestError(f"Unknown topic '{body.topic}'", available=list(enabled))
-        choice = TopicChoice(body.topic, 1.0, "explicit", {})
-    else:
-        # Only spend an LLM classification call if the user can run *something*.
-        llm = _gateway_client(user, request) if user.plan_config.topics else None
-        conv = await ConversationRepository(get_db()).get(user.id, body.session_id)
-        history = await SessionStore(get_redis()).history(user.id, body.session_id)   # triage reads the chat
-        choice = await choose_topic(prompt, llm, last_topic=(conv or {}).get("last_topic"), history=history,
-                                    skills=await _enabled_skills())
-        if (choice.direct or choice.out_of_scope) and choice.topic is None:   # new chat: any assistant the plan has
-            choice = replace(choice, topic=next((t for t in enabled if user.plan_config.allows_topic(t)), None))
-        if choice.topic is None:
-            raise BadRequestError(
-                "Couldn't tell which assistant fits this request. Pick one explicitly via 'topic'.",
-                available=list(enabled),
-            )
-
+    choice = await _choose(body, prompt, request, user, enabled)
     try:
         user.require_topic(choice.topic)  # fast upsell answer before any proxying
     except AppError as exc:
@@ -163,10 +176,7 @@ async def chat(body: ChatBody, request: Request, user: CurrentUser):
     timeout = httpx.Timeout(enabled[choice.topic].run_timeout_s + 30, connect=5)
 
     if not body.stream:
-        try:
-            resp = await http.post(target, json=payload, headers=headers, timeout=timeout)
-        except httpx.HTTPError as exc:
-            raise ServiceUnavailableError(f"Topic '{choice.topic}' unavailable") from exc
+        resp = await _post_topic(http, choice.topic, target, payload, headers, timeout)
         data = resp.json()
         if resp.status_code == 200:
             data["routing"] = routed
