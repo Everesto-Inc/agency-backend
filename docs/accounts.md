@@ -76,7 +76,7 @@ change, a code change or a new image — and their email must never land in the 
 admins lives in **Infisical**, and one generic Job turns whatever is there into admin accounts.
 
 **What you do:** add two secrets to Infisical (project `orchid-agency-backend-gitops`, env `dev`), then **Sync**
-`dev-agency-backend` in Argo CD.
+`dev-agency-backend` in Argo CD. (How secrets reach the pods: [CD docs → Secrets](/catalog/default/resource/agency-backend-gitops/docs/secrets/).)
 
 | Key | Value |
 |---|---|

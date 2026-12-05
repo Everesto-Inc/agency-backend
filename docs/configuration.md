@@ -6,7 +6,7 @@ Three kinds of settings, three homes — never mixed:
 |---|---|---|---|
 | **Parameters** (tunable behaviour) | `config/*.yaml` | a PR | hot-reloaded: the next request uses it; an invalid edit is rejected and the last good version keeps serving |
 | **Prompts** | `prompts/*.yaml` (versioned, A/B) | a PR | hot-reloaded |
-| **Secrets / wiring** | environment variables | local: env file · prod: Infisical → External Secrets | restart |
+| **Secrets / wiring** | environment variables | local: env file · cluster: Infisical → External Secrets ([CD docs → Secrets](/catalog/default/resource/agency-backend-gitops/docs/secrets/)) | restart |
 
 ## Parameter files
 

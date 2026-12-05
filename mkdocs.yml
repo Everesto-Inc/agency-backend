@@ -22,7 +22,7 @@ nav:
   - Configuration & secrets: configuration.md
   - Data (MySQL & Redis): data.md
   - Development guide: development.md
-  - CI/CD & operations: operations.md
+  - CI pipeline & operations: operations.md
   - Glossary: glossary.md
 plugins:
   - techdocs-core

@@ -65,11 +65,18 @@ config/  prompts/         tunable parameters and prompts (YAML, hot-reloaded) �
 migrations/               MySQL schema (forward-only)
 evals/                    evaluation datasets and baselines
 openapi/                  exported API specs (what the API pages in Backstage show; CI keeps them in sync)
-deploy/  ci/              Kubernetes manifests (moving to agency-backend-gitops) · CI scripts
+ci/                       CI scripts (ci/test.sh = what CI runs) · see CI pipeline
+deploy/                   legacy manifests from before GitOps — NOT deployed (live: agency-backend-gitops)
 ```
+
+!!! info "Two sets of docs"
+    **This site (CI)** — what the app is, its architecture, code, data model, how it is built and tested.
+    **[agency-backend-gitops (CD)](/catalog/default/resource/agency-backend-gitops/docs)** — how it runs on the cluster:
+    workloads, jobs, Infisical → ESO secrets, live URLs and ingress, MySQL / Redis / bucket wiring, Grafana dashboards,
+    deploy and rollback.
 
 !!! tip "Where things are in Backstage"
     **APIs** — interactive docs of every endpoint (Definition tab of each API) ·
-    **CI** — the Pipelines tab of the orchid space ·
+    **CI** — the Pipelines tab of the orchid space · **Dashboards** — agency-backend-gitops → Monitoring ·
     **Code quality** — SonarQube in the Quality tab · **Redis data** — [redis.everesto.live](https://redis.everesto.live) (platform-team).
 

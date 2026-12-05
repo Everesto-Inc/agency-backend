@@ -1,8 +1,9 @@
 # Jobs & schedules
 
-> **For:** anyone who deploys, operates or debugs the agency. **Read first:** [Architecture](architecture.md).
-> Manifests: `agency-backend-gitops/apps/dev/jobs.yaml` (one-off Jobs) and `cronjobs.yaml` (schedules).
-> In Backstage: the agency's **CD tab → Scheduled jobs** shows every job's schedule, last runs and logs.
+> **For:** anyone who changes or debugs what the jobs do. **Read first:** [Architecture](architecture.md).
+> **How the cluster runs them** (Argo CD Sync hooks and waves, CronJob settings, kubectl, pausing, troubleshooting):
+> [agency-backend-gitops docs → Jobs](/catalog/default/resource/agency-backend-gitops/docs/jobs/).
+> In Backstage: agency-backend-gitops → **CD tab → Scheduled jobs** shows every job's schedule, last runs and logs.
 
 The agency has **six long-running services** (they answer requests) and **nine jobs** (they start, do one piece of
 work and stop). Services serve users; jobs keep the system healthy behind the scenes: they set up the database,
@@ -96,46 +97,15 @@ gantt
   agency-experiments (exits at once if nothing is queued) :00:00, 24h
 ```
 
-## 3. How Kubernetes runs them
+## 3. How they run (short)
 
-**Jobs (1–3) are Argo CD *Sync hooks*.** Clicking **Sync** on `dev-agency-backend` runs them *before* the services
-roll out, in waves:
+- **Setup jobs (1–3)** run on **every Argo CD Sync**, before the new version rolls out: secret → migrations → accounts
+  → services. If one fails, the rollout doesn't happen and the old version keeps serving. That's why all three are
+  **idempotent**.
+- **CronJobs (4–9)** run on their schedule, never overlapping (`concurrencyPolicy: Forbid`), and reach the services by
+  their in-cluster names (`http://edge-gateway:8000`, `http://model-gateway:8000`).
 
-```mermaid
-sequenceDiagram
-  participant A as Argo CD (Sync)
-  participant ES as ExternalSecret (wave −3)
-  participant M as agency-migrate (wave −2)
-  participant J as agency-eval-user + agency-admins (wave −1)
-  participant S as services + CronJobs (wave 0)
-  A->>ES: secret agency-backend filled from Infisical
-  A->>M: apply new migrations
-  M-->>A: done (else the Sync stops here)
-  A->>J: create / check accounts
-  J-->>A: done
-  A->>S: roll out the new images
-```
-
-- `hook-delete-policy: BeforeHookCreation`: the previous run is deleted when the next Sync starts, and finished
-  pods are kept for 24 h (`ttlSecondsAfterFinished`) so their logs can be read.
-- All three are **idempotent**: running them again changes nothing that is already right. This is why they can
-  run on every Sync.
-- If a hook fails (`backoffLimit: 2`, i.e. 3 attempts), the Sync **stops before the rollout**: the old version
-  keeps running. That's deliberate: new code never starts against a database it doesn't match.
-
-**CronJobs (4–9)** are created by the same Sync and then run on their own:
-
-| Setting | Value | Why |
-|---|---|---|
-| `concurrencyPolicy` | `Forbid` | a slow run is never overlapped by the next one (no double judging, no double lookups) |
-| `backoffLimit` | 1 | one retry; after that, wait for the next schedule |
-| history | 1 successful, 2 failed | enough to read the last logs, little clutter |
-| resources | 64 Mi requested, 256 Mi max | fits the namespace's 3 GiB quota next to the services |
-| node | control-plane (`nodeSelector`) | the agency's placement exception — see the platform handbook |
-| security | non-root, read-only filesystem, no Kubernetes token | same hardening as the services |
-
-The CronJobs reach the services through their in-cluster names (`http://edge-gateway:8000`,
-`http://model-gateway:8000`), never through the internet.
+Details and settings: [CD docs → Jobs](/catalog/default/resource/agency-backend-gitops/docs/jobs/).
 
 ## 4. Each job in detail
 
@@ -276,42 +246,14 @@ automatically: an admin reviews it first. More: [Data enrichment](systems/enrich
 
 ## 5. Operating the jobs
 
-**See them:** Backstage → the agency's **CD tab → Scheduled jobs** (schedule in words, last run, duration, next run,
-last 8 runs, logs). Or read-only on the control-plane (`ssho control-plane`):
-
-```bash
-sudo kubectl -n dev-agency get cronjobs                         # schedules, last run, active
-sudo kubectl -n dev-agency get jobs --sort-by=.status.startTime | tail
-sudo kubectl -n dev-agency logs job/agency-migrate              # a setup Job's log (kept 24 h)
-sudo kubectl -n dev-agency logs -l app=quality-worker --tail=50 # quality CronJobs
-```
-
-**Run a CronJob now**, e.g. after changing the retention config. This creates a one-off copy; it changes no
-manifest, so ArgoCD stays in sync:
-
-```bash
-sudo kubectl -n dev-agency create job --from=cronjob/ev-kb-refresh ev-kb-refresh-manual
-```
-
-**Re-run the setup Jobs:** Sync `dev-agency-backend` in Argo CD. Never `kubectl apply` them by hand.
-
-**Pause a CronJob:** set `suspend: true` on it in `agency-backend-gitops` → push → Sync. Pausing it in the cluster
-directly would be undone by the next Sync.
-
-| Symptom | Look at |
-|---|---|
-| Sync hangs or fails before the rollout | `agency-migrate` log (a failing migration), then the ExternalSecret (`SecretSynced`?) |
-| Admin → Quality shows no new scores | `quality-online-judge` log: eval account login? model gateway up? |
-| A drift alert arrived | Admin → Runs for that assistant: errors, models used, cost per answer, around the time it started |
-| Old question text still visible after 30 days | `quality-retention` log |
-| Advisor uses old fuel prices | `ev-kb-refresh` log: which source failed (it keeps the last good data) |
-| Admin → Data has nothing to review | `ev-enrichment` log: queue empty, or `MODEL_GATEWAY_CLIENT_SECRET` missing |
+Run one now, re-run the setup jobs, pause a CronJob, read logs, and which log to read for which symptom:
+[CD docs → Jobs → Operating](/catalog/default/resource/agency-backend-gitops/docs/jobs/#operating).
 
 ## 6. Adding a new job
 
 1. Put the logic in the service's package as a CLI command (`python -m <package> <cmd>`), pure functions + tests,
    and **idempotent**.
-2. Add a CronJob to `agency-backend-gitops/apps/dev/cronjobs.yaml`: copy an existing one (same labels, security
-   context, node selector, resources), with `concurrencyPolicy: Forbid`.
+2. Add a CronJob to `agency-backend-gitops/apps/dev/cronjobs.yaml` (copy an existing one — see the
+   [CD docs](/catalog/default/resource/agency-backend-gitops/docs/jobs/)), with `concurrencyPolicy: Forbid`.
 3. Add it to the tables on this page.
 4. Push → Sync. It appears in Backstage's CD tab automatically (label `everesto.live/app: agency-backend`).
