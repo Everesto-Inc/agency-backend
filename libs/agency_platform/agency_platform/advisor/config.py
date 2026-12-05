@@ -98,13 +98,18 @@ class DomainConfig(BaseModel):
             if self.steps and q.step > len(self.steps):
                 raise ValueError(f"{q.key}: step {q.step} but only {len(self.steps)} steps")
             for other, ids in (q.when or {}).items():
-                if other not in keys or other == q.key:
-                    raise ValueError(f"{q.key}: 'when' needs another must-know question, not '{other}'")
-                if missing := [i for i in ids if keys[other].option(i) is None]:
-                    raise ValueError(f"{q.key}: 'when' options {missing} are not options of '{other}'")
-                if keys[other].step > q.step:
-                    raise ValueError(f"{q.key}: 'when' depends on '{other}', which is asked later")
+                _check_when(q, other, ids, keys)
         return self
+
+
+def _check_when(q: "Question", other: str, ids: list[str], keys: dict[str, "Question"]) -> None:
+    """A 'when' condition must point at an earlier must-know question and at options it really has."""
+    if other not in keys or other == q.key:
+        raise ValueError(f"{q.key}: 'when' needs another must-know question, not '{other}'")
+    if missing := [i for i in ids if keys[other].option(i) is None]:
+        raise ValueError(f"{q.key}: 'when' options {missing} are not options of '{other}'")
+    if keys[other].step > q.step:
+        raise ValueError(f"{q.key}: 'when' depends on '{other}', which is asked later")
 
 
 class AdvisorFile(BaseModel):

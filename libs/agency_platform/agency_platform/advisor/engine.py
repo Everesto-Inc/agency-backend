@@ -215,41 +215,29 @@ class Advisor:
         switch, switch_notes = self._switch(s, km, context)
         sw = self.cfg.switch
         trip_km = self._value(s, sw.longest_trip) if sw else None
-        choices = []
-        for c in left:
-            unknown = [q.field for q, o in filtered if matches(o.rule, c.get(q.field)) is None]
-            cons = c.get("consumption_kwh_100km")
-            energy = round(cons * km / 100 * price) if price and km and cons else None
-            why = [o.label for q, o in filtered if matches(o.rule, c.get(q.field)) is True]
-            saving = (round(switch.annual_fuel_eur - energy) if switch and switch.annual_fuel_eur is not None
-                      and energy is not None else None)
-            trip = _trip(sw, c, trip_km) if sw and isinstance(trip_km, (int, float)) else None
-            night = ({"socket": round(sw.socket_kw * sw.night_hours / cons * 100),
-                      "wallbox": round(sw.wallbox_kw * sw.night_hours / cons * 100)} if sw and cons else None)
-            choices.append(Choice(c["entity"], c.get("name") or c["entity"], {k: v for k, v in c.items()
-                                  if k not in ("entity", "name")}, unknown, energy, why, saving, trip, night))
+        choices = [_choice(c, filtered, km, price, switch, sw, trip_km) for c in left]
         choices.sort(key=lambda ch: (len(ch.unknown), -(ch.facts.get("range_km") or 0),
                                      ch.facts.get("price_fr") or float("inf")))
+        shortlist = choices[: self.cfg.shortlist]
         if price:
             assumptions.append(f"Electricity {price:.4f} €/kWh ({context.get('electricity_source') or 'official'}); "
                                "public charging costs more and is not included.")
         assumptions += switch_notes
-        if sw and any(ch.trip for ch in choices[: self.cfg.shortlist]):
-            assumptions.append(f"Trips: motorway range ≈ {sw.motorway_share_of_range:.0%} of the official range, "
-                               f"leave at 100 %, stop at 10 %, charge to 80 % at ≈ {sw.fast_charge_avg_share:.0%} of "
-                               "the car's peak fast-charging power — an estimate, weather and speed change it.")
-        if sw and any(ch.overnight_km for ch in choices[: self.cfg.shortlist]):
-            assumptions.append(f"A night at home = {sw.night_hours:g} h on a standard socket ({sw.socket_kw:g} kW) "
-                               f"or a wallbox ({sw.wallbox_kw:g} kW), at the car's official consumption.")
+        assumptions += _switch_assumptions(sw, shortlist)
+        assumptions += self._answer_assumptions(s)
+        if any(ch.unknown for ch in shortlist):
+            assumptions.append("Some values aren't known yet for some cars — they are being looked up; those cars "
+                               "were kept rather than hidden.")
+        return Result(len(left), shortlist, self._answer_list(s), assumptions, self.demand_label(s), switch)
+
+    def _answer_assumptions(self, s: Session) -> list[str]:
+        """The assumption text of every answered question that has one (not for 'I don't know')."""
+        out = []
         for q in self._questions.values():
             o = q.option(s.answers.get(q.key, "")) if q.key in s.answers else None
             if q.assumption and o and not o.unknown:
-                assumptions.append(q.assumption)
-        if any(ch.unknown for ch in choices[: self.cfg.shortlist]):
-            assumptions.append("Some values aren't known yet for some cars — they are being looked up; those cars "
-                               "were kept rather than hidden.")
-        return Result(len(left), choices[: self.cfg.shortlist], self._answer_list(s), assumptions,
-                      self.demand_label(s), switch)
+                out.append(q.assumption)
+        return out
 
     def _chosen(self, s: Session, key: str) -> tuple[Question | None, Option | None]:
         q = self._questions.get(key)
@@ -281,20 +269,10 @@ class Advisor:
         _, day = self._chosen(s, sw.typical_day)
         if not fuel:                                       # no car today (or not sure): nothing to compare with
             return Switch(o.label, None, None, None, None, sw.years, day.label if day else "", insights), notes
-        fuel_price = context.get(f"{fuel}_price_eur_l")
-        spend = self._value(s, sw.fuel_spend)
-        litres = None
-        if isinstance(spend, (int, float)):
-            annual = round(spend * 12)
-            notes.append(f"Fuel today: {spend:,.0f} € a month (the middle of your answer) × 12.")
-            litres = annual / fuel_price if fuel_price else None
-        elif km and l100 and fuel_price:
-            litres = km * l100 / 100
-            annual = round(litres * fuel_price)
-            notes.append(f"Fuel today: {l100:g} L/100 km (a typical {o.label.lower()} car) × {km:,.0f} km × "
-                         f"{fuel_price:.3f} €/L ({context.get('fuel_source') or 'official'}).")
-        else:
-            annual = None
+        annual, litres, note = _annual_fuel(self._value(s, sw.fuel_spend), km, l100, o.label,
+                                            context.get(f"{fuel}_price_eur_l"), context.get("fuel_source"))
+        if note:
+            notes.append(note)
         co2 = round(litres * sw.co2_kg_per_l[fuel]) if litres and fuel in sw.co2_kg_per_l else None
         if co2:
             notes.append(f"CO₂ avoided = exhaust CO₂ of the fuel no longer burned ({sw.co2_kg_per_l[fuel]:g} kg per "
@@ -348,3 +326,51 @@ def _trip(sw: SwitchConfig, car: Mapping[str, Any], km: float) -> Trip | None:
         battery = rng * cons / 100
         minutes = max(5, int(5 * round(0.7 * battery / (dc * sw.fast_charge_avg_share) * 60 / 5)))
     return Trip(int(km), stops, minutes)
+
+
+def _choice(c: Mapping[str, Any], filtered: Sequence[tuple[Question, Option]], km: float | None, price: Any,
+            switch: Switch | None, sw: Any, trip_km: Any) -> Choice:
+    """One candidate car → what the result shows for it (fit, unknowns, energy cost, saving, trips, nights)."""
+    unknown = [q.field for q, o in filtered if matches(o.rule, c.get(q.field)) is None]
+    why = [o.label for q, o in filtered if matches(o.rule, c.get(q.field)) is True]
+    cons = c.get("consumption_kwh_100km")
+    energy = round(cons * km / 100 * price) if price and km and cons else None
+    saving = None
+    if switch and switch.annual_fuel_eur is not None and energy is not None:
+        saving = round(switch.annual_fuel_eur - energy)
+    trip = _trip(sw, c, trip_km) if sw and isinstance(trip_km, (int, float)) else None
+    night = None
+    if sw and cons:
+        night = {"socket": round(sw.socket_kw * sw.night_hours / cons * 100),
+                 "wallbox": round(sw.wallbox_kw * sw.night_hours / cons * 100)}
+    facts = {k: v for k, v in c.items() if k not in ("entity", "name")}
+    return Choice(c["entity"], c.get("name") or c["entity"], facts, unknown, energy, why, saving, trip, night)
+
+
+def _switch_assumptions(sw: Any, shortlist: Sequence[Choice]) -> list[str]:
+    """How trips and overnight charging were estimated — only when the shortlist shows them."""
+    out = []
+    if sw and any(ch.trip for ch in shortlist):
+        out.append(f"Trips: motorway range ≈ {sw.motorway_share_of_range:.0%} of the official range, "
+                   f"leave at 100 %, stop at 10 %, charge to 80 % at ≈ {sw.fast_charge_avg_share:.0%} of "
+                   "the car's peak fast-charging power — an estimate, weather and speed change it.")
+    if sw and any(ch.overnight_km for ch in shortlist):
+        out.append(f"A night at home = {sw.night_hours:g} h on a standard socket ({sw.socket_kw:g} kW) "
+                   f"or a wallbox ({sw.wallbox_kw:g} kW), at the car's official consumption.")
+    return out
+
+
+def _annual_fuel(spend: Any, km: float | None, l100: Any, car_label: str, fuel_price: Any,
+                 fuel_source: Any) -> tuple[int | None, float | None, str]:
+    """Fuel today per year: the monthly spend the user gave, else km × typical consumption × the fuel price.
+    → (euros per year, litres per year, how it was computed)."""
+    if isinstance(spend, (int, float)):
+        annual = round(spend * 12)
+        litres = annual / fuel_price if fuel_price else None
+        return annual, litres, f"Fuel today: {spend:,.0f} € a month (the middle of your answer) × 12."
+    if km and l100 and fuel_price:
+        litres = km * l100 / 100
+        note = (f"Fuel today: {l100:g} L/100 km (a typical {car_label.lower()} car) × {km:,.0f} km × "
+                f"{fuel_price:.3f} €/L ({fuel_source or 'official'}).")
+        return round(litres * fuel_price), litres, note
+    return None, None, ""

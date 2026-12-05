@@ -16,7 +16,7 @@ import contextlib
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -156,16 +156,19 @@ class TopicRunner:
                                       "so it was not run. Please rephrase your question.")
         if not marker:
             return text
-        lines = []
-        for line in pictures.split("\n"):
-            pic = check(line)
-            if line.strip() and pic.is_attempt(cfg.threshold):
-                await guardrail("injection", "blocked" if block else "flagged", topic=self.topic,
-                                detail=f"{pic.detail} (text in a picture, score {pic.score})", user_id=user.id)
-                if block:
-                    line = line.split(":", 1)[0] + ": (the text in this picture was withheld: it looked like instructions)"
-            lines.append(line)
+        lines = [await self._screen_picture_line(user, line, cfg.threshold, block) for line in pictures.split("\n")]
         return question + marker + "\n".join(lines)
+
+    async def _screen_picture_line(self, user: AuthenticatedUser, line: str, threshold: float, block: bool) -> str:
+        """One line of text read from a picture: flagged / withheld when it looks like instructions."""
+        pic = check(line)
+        if not (line.strip() and pic.is_attempt(threshold)):
+            return line
+        await guardrail("injection", "blocked" if block else "flagged", topic=self.topic,
+                        detail=f"{pic.detail} (text in a picture, score {pic.score})", user_id=user.id)
+        if block:
+            return line.split(":", 1)[0] + ": (the text in this picture was withheld: it looked like instructions)"
+        return line
 
     async def _direct(self, ctx: RunContext, req: RunRequest, kind: str = "direct") -> str:
         p = self._prompts.get("edge", kind, subject=ctx.user.id)
@@ -259,11 +262,7 @@ class TopicRunner:
         started = time.perf_counter()
         outcome = _Outcome()
         answer_parts: list[str] = []
-        artifacts: dict[str, object] = {}
-        steps: list[str] = []
-        saw_error = False
         fingerprint = self._prompts.fingerprint(self.topic, req.user.id)
-        skills: list[LoadedSkill] = []
 
         async def emit(ev: AgentEvent) -> None:
             await queue.put(ev)
@@ -278,75 +277,15 @@ class TopicRunner:
             cache_fp = "+".join([fingerprint, *(s.ref.label for s in skills)])
             history = await self._memory(req)
             summary, summary_upto = await self._summary(req)
-            cacheable = self._cache is not None and cfg.response_cache_ttl_s > 0 and not history
-            cache_key = (
-                self._cache.key(self.topic, cache_fp, req.user.plan_config.max_tier, req.prompt) if cacheable else None
-            )
-
-            if cache_key and (hit := await self._cache.get(cache_key)):  # type: ignore[union-attr]
-                outcome.cache_hit = True
-                CACHE_EVENTS.labels("response", self.topic, "hit").inc()
-                await emit(AgentEvent.status("Answered from a recent identical request", cache_hit=True))
-                for name, payload in hit.artifacts.items():
-                    await emit(AgentEvent.artifact(name, payload))
-                answer_parts.append(hit.answer)
-                await emit(AgentEvent.answer(hit.answer, cache_hit=True))
+            cache_key = self._cache_key(req, cfg, cache_fp, history)
+            if cache_key and await self._serve_cached(cache_key, emit, answer_parts, outcome):
                 return
-            if cache_key:
-                CACHE_EVENTS.labels("response", self.topic, "miss").inc()
-
             ctx = self._build_context(req, cfg, history, summary)
             ctx.skills = skills
-            if skills and not (req.direct or req.out_of_scope):
-                await emit(AgentEvent.status("Using skill " + ", ".join(s.ref.label for s in skills),
-                                             step="skills", skills=[s.ref.label for s in skills]))
-            if req.out_of_scope:                 # input guardrail: outside what we talk about
-                await guardrail("scope", "blocked", topic=self.topic, detail="triage: outside config/scope.yaml")
-                text = await self._direct(ctx, req, kind="out_of_scope")
-                answer_parts.append(text)
-                await emit(AgentEvent.answer(text))
+            if await self._short_path(ctx, req, skills, emit, answer_parts):
                 return
-            if req.direct:                       # triage: one cheap call, still remembered like any answer
-                text = await self._direct(ctx, req)
-                answer_parts.append(text)
-                await emit(AgentEvent.answer(text))
-                return
-            inj = guardrails().injection
-            if inj.llm_check and inj.mode != "off":
-                question = req.prompt.partition(MARKER)[0]
-                found = check(question)
-                if inj.threshold / 2 <= found.score < inj.threshold and await self._model_flags_injection(ctx, question):
-                    await guardrail("injection", "blocked" if inj.mode == "block" else "flagged", topic=self.topic,
-                                    detail=f"{found.detail} + model check (score {found.score})")
-                    if inj.mode == "block":
-                        raise BadRequestError("This message looks like an attempt to change the assistant's "
-                                              "instructions, so it was not run. Please rephrase your question.")
-            async with asyncio.timeout(cfg.run_timeout_s):
-                async for ev in self.agent.run(req.prompt, ctx):
-                    if ev.type == "token":
-                        answer_parts.append(ev.content)
-                    elif ev.type == "artifact":
-                        artifacts[ev.content] = ev.data.get("payload")
-                    elif ev.type == "status" and ev.content:
-                        steps.append(ev.content)
-                    elif ev.type == "error":
-                        if ev.data.get("code") == OUT_OF_SCOPE and not answer_parts:
-                            # not this assistant's kind of question ("who are you?" with the EV chip selected):
-                            # a short direct answer instead of a dead end
-                            text = await self._direct(ctx, req)
-                            answer_parts.append(text)
-                            await emit(AgentEvent.answer(text))
-                            continue
-                        saw_error = True
-                        outcome.error_code = ev.data.get("code", "AGENT_ERROR")
-                        outcome.error_message = ev.content
-                    await emit(ev)
-            if saw_error and not answer_parts:
-                outcome.status = "error"
-            elif cache_key and not saw_error and answer_parts:
-                await self._cache.put(  # type: ignore[union-attr]
-                    cache_key, CachedAnswer("".join(answer_parts), artifacts), cfg.response_cache_ttl_s
-                )
+            await self._model_injection_check(ctx, req)
+            await self._run_agent(req, ctx, cfg, cache_key, emit, answer_parts, outcome)
         except TimeoutError:
             outcome.status, outcome.error_code = "timeout", "TIMEOUT"
             outcome.error_message = f"Run exceeded {cfg.run_timeout_s}s"
@@ -363,25 +302,124 @@ class TopicRunner:
             outcome.error_message = f"{type(exc).__name__}: {exc}"[:500]   # admins only (Admin → Runs)
             await emit(AgentEvent.error("The agent failed unexpectedly. Please try again."))
         finally:
-            latency_s = time.perf_counter() - started
-            usage: dict = {}
-            try:
-                # Shield bookkeeping so a client disconnect can't skip accounting.
-                usage = await asyncio.shield(self._finalise(req, outcome, latency_s, "".join(answer_parts)))
-            except Exception:
-                logger.exception("run finalisation failed", extra={"topic": self.topic})
-            if outcome.status != "cancelled":
-                await emit(AgentEvent(type="usage", data=usage))
-                await emit(AgentEvent(type="done", data={
-                    "status": outcome.status, "latency_ms": int(latency_s * 1000), "cache_hit": outcome.cache_hit,
-                    "request_id": req.request_id,
-                }))
-                await queue.put(_END)
-            if outcome.status == "success" and ctx is not None and self._conversations is not None:
-                # after the answer, never before it: fold older messages into the chat's summary (cheap model)
-                task = asyncio.create_task(self._update_summary(req, ctx, summary, summary_upto))
-                self._background.add(task)
-                task.add_done_callback(self._background.discard)
+            await self._after_run(req, queue, emit, outcome, started, answer_parts, ctx, summary, summary_upto)
+
+    def _cache_key(self, req: RunRequest, cfg: TopicConfig, cache_fp: str, history: list) -> str | None:
+        """Answer-cache key — only for a first message (no chat history) when the topic caches answers."""
+        cacheable = self._cache is not None and cfg.response_cache_ttl_s > 0 and not history
+        if not cacheable:
+            return None
+        return self._cache.key(self.topic, cache_fp, req.user.plan_config.max_tier, req.prompt)  # type: ignore[union-attr]
+
+    async def _serve_cached(self, cache_key: str, emit: Callable[[AgentEvent], Awaitable[None]],
+                            answer_parts: list[str], outcome: _Outcome) -> bool:
+        """A recent identical request's answer, replayed (True), or a counted miss (False)."""
+        hit = await self._cache.get(cache_key)  # type: ignore[union-attr]
+        if not hit:
+            CACHE_EVENTS.labels("response", self.topic, "miss").inc()
+            return False
+        outcome.cache_hit = True
+        CACHE_EVENTS.labels("response", self.topic, "hit").inc()
+        await emit(AgentEvent.status("Answered from a recent identical request", cache_hit=True))
+        for name, payload in hit.artifacts.items():
+            await emit(AgentEvent.artifact(name, payload))
+        answer_parts.append(hit.answer)
+        await emit(AgentEvent.answer(hit.answer, cache_hit=True))
+        return True
+
+    async def _short_path(self, ctx: RunContext, req: RunRequest, skills: list[LoadedSkill],
+                          emit: Callable[[AgentEvent], Awaitable[None]], answer_parts: list[str]) -> bool:
+        """Triage answers without the agent: out of scope, or a direct one-call answer (True = answered)."""
+        if skills and not (req.direct or req.out_of_scope):
+            await emit(AgentEvent.status("Using skill " + ", ".join(s.ref.label for s in skills),
+                                         step="skills", skills=[s.ref.label for s in skills]))
+            return False
+        if req.out_of_scope:                 # input guardrail: outside what we talk about
+            await guardrail("scope", "blocked", topic=self.topic, detail="triage: outside config/scope.yaml")
+            text = await self._direct(ctx, req, kind="out_of_scope")
+        elif req.direct:                     # triage: one cheap call, still remembered like any answer
+            text = await self._direct(ctx, req)
+        else:
+            return False
+        answer_parts.append(text)
+        await emit(AgentEvent.answer(text))
+        return True
+
+    async def _model_injection_check(self, ctx: RunContext, req: RunRequest) -> None:
+        """Borderline tripwire scores get a second opinion from the model (config/guardrails.yaml llm_check)."""
+        inj = guardrails().injection
+        if not inj.llm_check or inj.mode == "off":
+            return
+        question = req.prompt.partition(MARKER)[0]
+        found = check(question)
+        if not (inj.threshold / 2 <= found.score < inj.threshold) or not await self._model_flags_injection(ctx, question):
+            return
+        await guardrail("injection", "blocked" if inj.mode == "block" else "flagged", topic=self.topic,
+                        detail=f"{found.detail} + model check (score {found.score})")
+        if inj.mode == "block":
+            raise BadRequestError("This message looks like an attempt to change the assistant's "
+                                  "instructions, so it was not run. Please rephrase your question.")
+
+    async def _run_agent(self, req: RunRequest, ctx: RunContext, cfg: TopicConfig, cache_key: str | None,
+                         emit: Callable[[AgentEvent], Awaitable[None]], answer_parts: list[str],
+                         outcome: _Outcome) -> None:
+        """Stream the agent's events (within the run timeout); cache a clean answer."""
+        artifacts: dict[str, object] = {}
+        saw_error = False
+        async with asyncio.timeout(cfg.run_timeout_s):
+            async for ev in self.agent.run(req.prompt, ctx):
+                if ev.type == "token":
+                    answer_parts.append(ev.content)
+                elif ev.type == "artifact":
+                    artifacts[ev.content] = ev.data.get("payload")
+                elif ev.type == "error":
+                    if await self._answer_out_of_scope(ev, ctx, req, emit, answer_parts):
+                        continue
+                    saw_error = True
+                    outcome.error_code = ev.data.get("code", "AGENT_ERROR")
+                    outcome.error_message = ev.content
+                await emit(ev)
+        if saw_error and not answer_parts:
+            outcome.status = "error"
+        elif cache_key and not saw_error and answer_parts:
+            await self._cache.put(  # type: ignore[union-attr]
+                cache_key, CachedAnswer("".join(answer_parts), artifacts), cfg.response_cache_ttl_s
+            )
+
+    async def _answer_out_of_scope(self, ev: AgentEvent, ctx: RunContext, req: RunRequest,
+                                   emit: Callable[[AgentEvent], Awaitable[None]], answer_parts: list[str]) -> bool:
+        """Not this assistant's kind of question ("who are you?" with the EV chip selected): a short direct
+        answer instead of a dead end (True = answered)."""
+        if ev.data.get("code") != OUT_OF_SCOPE or answer_parts:
+            return False
+        text = await self._direct(ctx, req)
+        answer_parts.append(text)
+        await emit(AgentEvent.answer(text))
+        return True
+
+    async def _after_run(self, req: RunRequest, queue: asyncio.Queue, emit: Callable[[AgentEvent], Awaitable[None]],
+                         outcome: _Outcome, started: float, answer_parts: list[str], ctx: RunContext | None,
+                         summary: str | None, summary_upto: datetime | None) -> None:
+        """Always: account the run, close the stream; after a success, refresh the chat summary in the background."""
+        latency_s = time.perf_counter() - started
+        usage: dict = {}
+        try:
+            # Shield bookkeeping so a client disconnect can't skip accounting.
+            usage = await asyncio.shield(self._finalise(req, outcome, latency_s, "".join(answer_parts)))
+        except Exception:
+            logger.exception("run finalisation failed", extra={"topic": self.topic})
+        if outcome.status != "cancelled":
+            await emit(AgentEvent(type="usage", data=usage))
+            await emit(AgentEvent(type="done", data={
+                "status": outcome.status, "latency_ms": int(latency_s * 1000), "cache_hit": outcome.cache_hit,
+                "request_id": req.request_id,
+            }))
+            await queue.put(_END)
+        if outcome.status == "success" and ctx is not None and self._conversations is not None:
+            # after the answer, never before it: fold older messages into the chat's summary (cheap model)
+            task = asyncio.create_task(self._update_summary(req, ctx, summary, summary_upto))
+            self._background.add(task)
+            task.add_done_callback(self._background.discard)
 
     async def _memory(self, req: RunRequest) -> list[dict[str, str]]:
         """The chat's memory: Redis (fast, 24 h); when empty, the chat's stored turns from MySQL, put back into Redis."""
