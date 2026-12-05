@@ -26,13 +26,28 @@ MIGRATIONS = ROOT / "migrations"
 DOCS = ROOT / "docs" / "data.md"
 
 
+_NAME_CHARS = set("abcdefghijklmnopqrstuvwxyz_")
+
+
+def _table_row(line: str) -> tuple[list[str], str] | None:
+    """Pure: "| `a`, `b` | purpose |" → (["a", "b"], "purpose"); None for any other line (plain string checks,
+    no regex: nothing to backtrack)."""
+    cells = line.split("|")
+    if not line.startswith("|") or len(cells) < 4 or not cells[2].strip():
+        return None
+    names = [n.strip() for n in cells[1].split(",")]
+    if not all(len(n) > 2 and n[0] == n[-1] == "`" and set(n[1:-1]) <= _NAME_CHARS for n in names):
+        return None
+    return [n[1:-1] for n in names], cells[2].strip()
+
+
 def purposes() -> dict[str, str]:
     """One line per table, from the table list in docs/data.md (| `a`, `b` | purpose | … |)."""
     out: dict[str, str] = {}
     for line in DOCS.read_text(encoding="utf-8").splitlines():
-        m = re.match(r"\|\s*((?:`[a-z_]+`(?:,\s*)?)+)\s*\|\s*([^|]+)\|", line)
-        if m:
-            names, text = re.findall(r"`([a-z_]+)`", m.group(1)), m.group(2).strip()
+        row = _table_row(line)
+        if row:
+            names, text = row
             parts = [x.strip() for x in text.split(" · ")]
             for i, name in enumerate(names):   # "a, b | what a is · what b is" → each its own part
                 out.setdefault(name, parts[i] if len(parts) == len(names) else text)
