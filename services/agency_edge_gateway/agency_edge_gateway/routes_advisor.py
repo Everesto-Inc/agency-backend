@@ -8,7 +8,7 @@
 """
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query, Response
 from pydantic import BaseModel, Field
@@ -161,8 +161,8 @@ async def my_profile(user: CurrentUser) -> list[PreferenceOut]:
 
 @profile_router.delete("", status_code=204, summary="Forget saved answers (all, one domain, or one key)",
                        responses=openapi.errors(400))
-async def forget(user: CurrentUser, domain: str | None = Query(None, pattern=r"^[a-z][a-z_]{1,31}$"),
-                 key: str | None = Query(None, pattern=r"^[a-z0-9_]{1,64}$")) -> Response:
+async def forget(user: CurrentUser, domain: Annotated[str | None, Query(pattern=r"^[a-z][a-z_]{1,31}$")] = None,
+                 key: Annotated[str | None, Query(pattern=r"^[a-z0-9_]{1,64}$")] = None) -> Response:
     if key and not domain:
         raise BadRequestError("Forgetting one answer needs its domain too (e.g. ?domain=ev&key=budget)")
     await PreferenceRepository(get_db()).delete(user.id, domain, [key] if key else None)

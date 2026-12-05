@@ -1,5 +1,6 @@
 """Topic 1 service: EV helper (LangGraph)."""
 from datetime import datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
@@ -34,10 +35,10 @@ class EnergyCost(BaseModel):
 
 @tools_router.get("/specifications", summary="Verified EV specs already researched (no crawl, no LLM)",
                   responses=openapi.errors(404))
-async def specifications(user: CurrentUser, make: str = Query(..., max_length=60, examples=["Hyundai"]),
-                         model: str = Query(..., max_length=80, examples=["Ioniq 5"]),
-                         year: int = Query(..., ge=2010, le=2035, examples=[2024]),
-                         trim: str = Query("", max_length=60)) -> EVSpecs:
+async def specifications(user: CurrentUser, make: Annotated[str, Query(max_length=60, examples=["Hyundai"])],
+                         model: Annotated[str, Query(max_length=80, examples=["Ioniq 5"])],
+                         year: Annotated[int, Query(ge=2010, le=2035, examples=[2024])],
+                         trim: Annotated[str, Query(max_length=60)] = "") -> EVSpecs:
     user.require_topic("ev_research")
     specs = await repository.get_cached_specs(make, model, year, trim)
     if specs is None:

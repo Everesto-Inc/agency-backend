@@ -31,7 +31,7 @@ class Me(BaseModel):
 
 
 class AccountExport(BaseModel):
-    account: dict[str, Any] | None
+    account: dict[str, Any] | None = None
     runs: list[dict[str, Any]] = Field(..., description="Every run: prompt, answer, tokens, cost, feedback")
     usage_daily: list[dict[str, Any]]
     profile: dict[str, Any] | None = Field(None, description="Name, date of birth, occupation… (sign-up form)")
@@ -109,8 +109,8 @@ class RunSummary(BaseModel):
     total_tokens: int
     cost_usd: float
     llm_calls: int
-    latency_ms: int | None
-    feedback_score: int | None
+    latency_ms: int | None = None
+    feedback_score: int | None = None
     created_at: datetime
 
 
@@ -149,8 +149,8 @@ class ModelPerformance(BaseModel):
     error_rate: float
     fallback_served: int = Field(..., description="Calls this model served after another candidate failed")
     cache_hit_rate: float
-    p50_ms: float | None
-    p95_ms: float | None
+    p50_ms: float | None = None
+    p95_ms: float | None = None
     prompt_tokens: int
     completion_tokens: int
     cost_usd: float
@@ -170,9 +170,9 @@ class CanaryStat(BaseModel):
     canary: bool
     attempts: int
     success_rate: float
-    p95_ms: float | None
+    p95_ms: float | None = None
     avg_cost_usd: float
-    judge_score: float | None
+    judge_score: float | None = None
 
 
 class TopicPerformance(BaseModel):
@@ -180,11 +180,11 @@ class TopicPerformance(BaseModel):
     runs: int
     success_rate: float
     cache_hit_rate: float
-    p95_ms: float | None
+    p95_ms: float | None = None
     avg_cost_usd: float
-    avg_feedback: float | None
+    avg_feedback: float | None = None
     feedback_count: int
-    online_judge_score: float | None
+    online_judge_score: float | None = None
 
 
 class ExperimentArm(BaseModel):
@@ -193,11 +193,11 @@ class ExperimentArm(BaseModel):
     calls: int
     runs: int
     avg_call_cost_usd: float
-    p95_ms: float | None
+    p95_ms: float | None = None
     error_rate: float
-    avg_feedback: float | None
+    avg_feedback: float | None = None
     feedback_count: int
-    judge_score: float | None
+    judge_score: float | None = None
     judged_runs: int
 
 
@@ -207,19 +207,19 @@ class ExperimentArm(BaseModel):
 class OfflineEval(BaseModel):
     id: int
     created_at: datetime
-    git_sha: str | None
-    label: str | None
+    git_sha: str | None = None
+    label: str | None = None
     cases: int
     pass_rate: float
     mean_judge_score: float
     mean_cost_usd: float
-    p95_latency_ms: int | None
-    gate_passed: bool | None
+    p95_latency_ms: int | None = None
+    gate_passed: bool | None = None
 
 
 class OnlineScores(BaseModel):
-    judge_score_24h: float | None
-    judge_score_7d: float | None
+    judge_score_24h: float | None = None
+    judge_score_7d: float | None = None
     judged_7d: int
 
 
@@ -239,20 +239,20 @@ class TopicQuality(BaseModel):
 class EvalCaseCandidate(BaseModel):
     id: int
     topic: str
-    source_request_id: str | None
+    source_request_id: str | None = None
     prompt: str
-    answer: str | None
+    answer: str | None = None
     label: Literal["positive", "negative"]
-    comment: str | None
+    comment: str | None = None
     status: Literal["candidate", "approved", "rejected", "exported"]
-    checks: dict[str, Any] | None
+    checks: dict[str, Any] | None = None
     created_at: datetime
 
 
 class EvalCaseStatus(BaseModel):
     id: int
     status: str
-    checks: dict[str, Any] | None
+    checks: dict[str, Any] | None = None
 
 
 # ------------------------------------------------------------------ admin: accounts & runs
@@ -261,7 +261,7 @@ class EvalCaseStatus(BaseModel):
 class PlanChanged(BaseModel):
     id: str
     plan: str
-    plan_expires_at: datetime | None
+    plan_expires_at: datetime | None = None
 
 
 class AccountSummary(BaseModel):
@@ -269,7 +269,7 @@ class AccountSummary(BaseModel):
     email: str
     role: str
     plan: str = Field(description="'none' = waiting for activation by an admin")
-    plan_expires_at: datetime | None
+    plan_expires_at: datetime | None = None
     is_active: bool = Field(description="false = deactivated by an admin (can't sign in)")
     daily_question_limit: int | None = Field(description="This account's own limit; null = the default")
     effective_question_limit: int | None = Field(description="Limit in force (own or default); null = not limited")
@@ -290,13 +290,13 @@ class AdminRun(BaseModel):
     prompt: str | None = Field(None, description="First 160 characters (PII-masked; null after retention)")
     topic: str
     status: str
-    error_code: str | None
+    error_code: str | None = None
     error_message: str | None = Field(None, description="Why it failed, in words")
     cache_hit: bool
-    latency_ms: int | None
+    latency_ms: int | None = None
     cost_usd: float
     llm_calls: int
-    feedback_score: int | None
+    feedback_score: int | None = None
     prompt_fingerprint: str | None = Field(None, description="Prompt versions + A/B arms used")
     created_at: datetime
 
@@ -304,16 +304,16 @@ class AdminRun(BaseModel):
 class LlmCall(BaseModel):
     client_id: str = Field("", description="Which service called: edge (routing), a topic, quality (judge)")
     started_at: datetime | None = Field(None, description="When the call started (timeline)")
-    task: str | None
-    prompt_ref: str | None
+    task: str | None = None
+    prompt_ref: str | None = None
     requested_model: str
     route_source: str
-    route_reason: str | None
+    route_reason: str | None = None
     tier: str
     model: str
     attempt: int
     status: str
-    error_type: str | None
+    error_type: str | None = None
     cached: bool
     canary: bool
     pii_redactions: int
@@ -357,9 +357,9 @@ class Period(BaseModel):
 class Change(BaseModel):
     """% change vs the previous month (null when the previous month was 0)."""
 
-    total_tokens_pct: float | None
-    cost_usd_pct: float | None
-    runs_pct: float | None
+    total_tokens_pct: float | None = None
+    cost_usd_pct: float | None = None
+    runs_pct: float | None = None
 
 
 class TopicBreakdown(BaseModel):
@@ -432,9 +432,9 @@ class RunStats(BaseModel):
     runs: int
     successful: int
     failed: int
-    success_rate: float | None
-    cache_hit_rate: float | None
-    avg_latency_ms: float | None
+    success_rate: float | None = None
+    cache_hit_rate: float | None = None
+    avg_latency_ms: float | None = None
     positive_feedback: int
     negative_feedback: int
 
@@ -464,7 +464,7 @@ class ConversationSummary(BaseModel):
     title: str
     pinned: bool
     turns: int = Field(..., description="Questions asked in this conversation")
-    last_topic: str | None
+    last_topic: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -478,8 +478,8 @@ class SentPicture(BaseModel):
 class ConversationMessage(BaseModel):
     request_id: str
     topic: str
-    prompt: str | None = Field(..., description="PII-redacted; null after the retention period (config/privacy.yaml)")
-    answer: str | None = Field(..., description="PII-redacted; null after the retention period or while running")
+    prompt: str | None = Field(None, description="PII-redacted; null after the retention period (config/privacy.yaml)")
+    answer: str | None = Field(None, description="PII-redacted; null after the retention period or while running")
     status: str = Field(..., description="running | success | error | timeout | cancelled")
     created_at: datetime
     total_tokens: int

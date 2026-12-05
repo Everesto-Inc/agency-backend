@@ -11,7 +11,7 @@
 Nothing is live until the admin switches it on; assistants pick it up within skills.yaml cache_s.
 """
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import BaseModel, Field
@@ -176,7 +176,7 @@ async def install_skill(body: SkillInstall, request: Request, admin: AdminUser) 
 
 
 @skills_router.get("/versions/{version_id}/files", summary="Files of a skill version", responses=openapi.errors(404))
-async def version_files(_: AdminUser, version_id: int = Path(...)) -> list[SkillFile]:
+async def version_files(_: AdminUser, version_id: Annotated[int, Path()]) -> list[SkillFile]:
     repo = SkillRepository(get_db())
     if await repo.version(version_id) is None:
         raise NotFoundError("Version not found")
@@ -185,8 +185,8 @@ async def version_files(_: AdminUser, version_id: int = Path(...)) -> list[Skill
 
 @skills_router.get("/versions/{version_id}/content", summary="One file of a skill version (preview)",
                    responses=openapi.errors(404))
-async def version_file(_: AdminUser, version_id: int = Path(...),
-                       path: str = Query(..., max_length=300)) -> SkillFileContent:
+async def version_file(_: AdminUser, version_id: Annotated[int, Path()],
+                       path: Annotated[str, Query(max_length=300)]) -> SkillFileContent:
     text = await SkillRepository(get_db()).file(version_id, path)
     if text is None:
         raise NotFoundError("File not found")

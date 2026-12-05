@@ -1,4 +1,6 @@
 """Self-service usage: what the signed-in user has spent, in tokens and $, per topic."""
+from typing import Annotated
+
 from fastapi import APIRouter, Query
 
 from agency_edge_gateway.schemas import DailyUsage, MyUsage, RunSummary
@@ -29,12 +31,12 @@ async def my_usage(user: CurrentUser) -> MyUsage:
 
 
 @usage_router.get("/me/daily", summary="My daily usage time series per topic (for charts)")
-async def my_daily(user: CurrentUser, days: int = Query(30, ge=1, le=366), topic: str | None = None) -> list[DailyUsage]:
+async def my_daily(user: CurrentUser, days: Annotated[int, Query(ge=1, le=366)] = 30, topic: str | None = None) -> list[DailyUsage]:
     return await UsageRepository(get_db()).daily_series(from_day=since(days), user_id=user.id, topic=topic)
 
 
 @usage_router.get("/me/runs", summary="My recent runs with their token and cost usage")
-async def my_runs(user: CurrentUser, topic: str | None = None, limit: int = Query(50, ge=1, le=200)) -> list[RunSummary]:
+async def my_runs(user: CurrentUser, topic: str | None = None, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[RunSummary]:
     rows = await RunRepository(get_db()).list_for_user(user.id, topic=topic, limit=limit)
     return [
         r | {"cost_usd": float(r["cost_usd"]), "cache_hit": bool(r["cache_hit"]),

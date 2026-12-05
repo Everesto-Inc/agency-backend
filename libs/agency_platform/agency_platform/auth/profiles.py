@@ -120,11 +120,11 @@ class ProfileOut(BaseModel):
     date_of_birth: date
     occupation: Occupation
     occupation_label: str
-    occupation_other: str | None
-    organization: str | None
-    country: str | None
+    occupation_other: str | None = None
+    organization: str | None = None
+    country: str | None = None
     use_cases: list[str]
-    referral: str | None
+    referral: str | None = None
     terms_accepted_at: datetime
 
 

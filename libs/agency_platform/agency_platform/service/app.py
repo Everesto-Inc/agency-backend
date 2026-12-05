@@ -119,7 +119,11 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
         generate_unique_id_function=openapi.operation_id,
     )
 
-    # Order: outermost first in execution = last added.
+    # Order: outermost first in execution = last added. CORS is added LAST (outermost) so every response —
+    # including a 413 from the body limit or an error from an inner middleware — carries the CORS headers.
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes, overrides=spec.body_limits)
+    app.add_middleware(SecurityHeadersMiddleware, hsts=not settings.is_dev)
+    app.add_middleware(RequestContextMiddleware, service=settings.service_name)
     if settings.cors_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -129,9 +133,6 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
             allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
             expose_headers=["X-Request-ID"],
         )
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes, overrides=spec.body_limits)
-    app.add_middleware(SecurityHeadersMiddleware, hsts=not settings.is_dev)
-    app.add_middleware(RequestContextMiddleware, service=settings.service_name)
 
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:

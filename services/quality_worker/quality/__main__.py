@@ -29,6 +29,11 @@ from quality.settings import settings
 from quality.smoke import run_smoke
 
 
+def _append(path: str, text: str) -> None:
+    with open(path, "a") as f:
+        f.write(text)
+
+
 async def _offline(args: argparse.Namespace, http: httpx.AsyncClient) -> int:
     s = settings()
     cfg = evals()
@@ -71,8 +76,7 @@ async def _offline(args: argparse.Namespace, http: httpx.AsyncClient) -> int:
         md = markdown(gate_results, summaries)
         print("\n" + md)
         if out := os.environ.get("GITHUB_STEP_SUMMARY"):
-            with open(out, "a") as f:  # noqa: ASYNC230 - tiny one-shot CI write
-                f.write(md + "\n")
+            await asyncio.to_thread(_append, out, md + "\n")  # file I/O off the event loop
     return exit_code
 
 

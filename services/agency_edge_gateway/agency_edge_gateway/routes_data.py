@@ -7,7 +7,7 @@
     POST /api/v1/admin/data/enqueue                {domain, entity, field} — look it up at the next run
 """
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Path, Query
 from pydantic import BaseModel, Field
@@ -25,12 +25,12 @@ FIELD = r"^[a-z][a-z0-9_]{1,63}$"
 
 
 class FactOut(BaseModel):
-    id: int | None
+    id: int | None = None
     domain: str
     entity: str
     field: str
     value: Any
-    unit: str | None
+    unit: str | None = None
     source_kind: str
     source_name: str
     source_url: str
@@ -38,8 +38,8 @@ class FactOut(BaseModel):
     retrieved_at: datetime
     valid_until: datetime
     status: str = Field(description="verified · needs_review · rejected")
-    reviewed_by: str | None
-    reviewed_at: datetime | None
+    reviewed_by: str | None = None
+    reviewed_at: datetime | None = None
     current: bool = Field(False, description="This is the value the assistants use now")
 
 
@@ -77,14 +77,14 @@ def _out(f: Fact, current: bool = False) -> FactOut:
 
 
 @data_router.get("/review", summary="Facts waiting for review")
-async def review_list(_: AdminUser, domain: str | None = Query(None, pattern=DOMAIN),
-                      limit: int = Query(50, ge=1, le=500)) -> list[FactOut]:
+async def review_list(_: AdminUser, domain: Annotated[str | None, Query(pattern=DOMAIN)] = None,
+                      limit: Annotated[int, Query(ge=1, le=500)] = 50) -> list[FactOut]:
     """Each with its source, the exact quote and the link — approve what the quote proves, reject the rest."""
     return [_out(f) for f in await CatalogFactRepository(get_db()).needs_review(domain, limit)]
 
 
 @data_router.post("/facts/{fact_id}/review", summary="Approve or reject a fact", responses=openapi.errors(404))
-async def review_fact(body: ReviewBody, admin: AdminUser, fact_id: int = Path(..., ge=1)) -> ReviewResult:
+async def review_fact(body: ReviewBody, admin: AdminUser, fact_id: Annotated[int, Path(ge=1)]) -> ReviewResult:
     """Approved facts are used by the assistants right away; rejected ones are kept so the same source isn't
     trusted again when the next run fetches it."""
     if not await CatalogFactRepository(get_db()).review(fact_id, FactStatus(body.decision), admin.email):
@@ -93,8 +93,8 @@ async def review_fact(body: ReviewBody, admin: AdminUser, fact_id: int = Path(..
 
 
 @data_router.get("/facts", summary="Every fact of one thing")
-async def facts_of(_: AdminUser, domain: str = Query(..., pattern=DOMAIN),
-                   entity: str = Query(..., min_length=2, max_length=190)) -> list[FactOut]:
+async def facts_of(_: AdminUser, domain: Annotated[str, Query(pattern=DOMAIN)],
+                   entity: Annotated[str, Query(min_length=2, max_length=190)]) -> list[FactOut]:
     key = entity_key(*entity.split("|"))
     facts = await CatalogFactRepository(get_db()).facts(domain, [key])
     current = {f.id for f in current_values(facts, datetime.now(UTC)).values()}

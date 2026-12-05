@@ -56,7 +56,6 @@
           }
         },
         "required": [
-          "account",
           "runs",
           "usage_daily"
         ],
@@ -229,7 +228,6 @@
           "email",
           "role",
           "plan",
-          "plan_expires_at",
           "is_active",
           "daily_question_limit",
           "effective_question_limit",
@@ -431,12 +429,9 @@
           "user_id",
           "topic",
           "status",
-          "error_code",
           "cache_hit",
-          "latency_ms",
           "cost_usd",
           "llm_calls",
-          "feedback_score",
           "created_at"
         ],
         "title": "AdminRun",
@@ -540,9 +535,7 @@
           "canary",
           "attempts",
           "success_rate",
-          "p95_ms",
-          "avg_cost_usd",
-          "judge_score"
+          "avg_cost_usd"
         ],
         "title": "CanaryStat",
         "type": "object"
@@ -951,16 +944,12 @@
           "dataset_id",
           "dataset_name",
           "dataset_version",
-          "draft_id",
           "max_cases",
           "status",
           "created_by",
           "created_at",
-          "started_at",
-          "finished_at",
           "done_cases",
-          "total_cases",
-          "error"
+          "total_cases"
         ],
         "title": "ConfigTest",
         "type": "object"
@@ -1019,7 +1008,6 @@
           "title",
           "pinned",
           "turns",
-          "last_topic",
           "created_at",
           "updated_at",
           "messages"
@@ -1111,8 +1099,6 @@
         "required": [
           "request_id",
           "topic",
-          "prompt",
-          "answer",
           "status",
           "created_at",
           "total_tokens",
@@ -1168,7 +1154,6 @@
           "title",
           "pinned",
           "turns",
-          "last_topic",
           "created_at",
           "updated_at"
         ],
@@ -1871,13 +1856,9 @@
         "required": [
           "id",
           "topic",
-          "source_request_id",
           "prompt",
-          "answer",
           "label",
-          "comment",
           "status",
-          "checks",
           "created_at"
         ],
         "title": "EvalCaseCandidate",
@@ -1908,8 +1889,7 @@
         },
         "required": [
           "id",
-          "status",
-          "checks"
+          "status"
         ],
         "title": "EvalCaseStatus",
         "type": "object"
@@ -2023,11 +2003,8 @@
           "calls",
           "runs",
           "avg_call_cost_usd",
-          "p95_ms",
           "error_rate",
-          "avg_feedback",
           "feedback_count",
-          "judge_score",
           "judged_runs"
         ],
         "title": "ExperimentArm",
@@ -2135,21 +2112,17 @@
           }
         },
         "required": [
-          "id",
           "domain",
           "entity",
           "field",
           "value",
-          "unit",
           "source_kind",
           "source_name",
           "source_url",
           "quote",
           "retrieved_at",
           "valid_until",
-          "status",
-          "reviewed_by",
-          "reviewed_at"
+          "status"
         ],
         "title": "FactOut",
         "type": "object"
@@ -2342,10 +2315,6 @@
           "service",
           "kind",
           "action",
-          "topic",
-          "user_id",
-          "user_email",
-          "request_id",
           "detail"
         ],
         "title": "GuardrailEvent",
@@ -2541,16 +2510,12 @@
           }
         },
         "required": [
-          "task",
-          "prompt_ref",
           "requested_model",
           "route_source",
-          "route_reason",
           "tier",
           "model",
           "attempt",
           "status",
-          "error_type",
           "cached",
           "canary",
           "pii_redactions",
@@ -2739,8 +2704,6 @@
           "error_rate",
           "fallback_served",
           "cache_hit_rate",
-          "p50_ms",
-          "p95_ms",
           "prompt_tokens",
           "completion_tokens",
           "cost_usd"
@@ -2964,14 +2927,10 @@
         "required": [
           "id",
           "created_at",
-          "git_sha",
-          "label",
           "cases",
           "pass_rate",
           "mean_judge_score",
-          "mean_cost_usd",
-          "p95_latency_ms",
-          "gate_passed"
+          "mean_cost_usd"
         ],
         "title": "OfflineEval",
         "type": "object"
@@ -3006,8 +2965,6 @@
           }
         },
         "required": [
-          "judge_score_24h",
-          "judge_score_7d",
           "judged_7d"
         ],
         "title": "OnlineScores",
@@ -3178,8 +3135,7 @@
         },
         "required": [
           "id",
-          "plan",
-          "plan_expires_at"
+          "plan"
         ],
         "title": "PlanChanged",
         "type": "object"
@@ -3576,11 +3532,7 @@
           "date_of_birth",
           "occupation",
           "occupation_label",
-          "occupation_other",
-          "organization",
-          "country",
           "use_cases",
-          "referral",
           "terms_accepted_at"
         ],
         "title": "ProfileOut",
@@ -3603,9 +3555,6 @@
             "title": "Daily Question Limit"
           }
         },
-        "required": [
-          "daily_question_limit"
-        ],
         "title": "QuestionLimit",
         "type": "object"
       },
@@ -4004,9 +3953,6 @@
           "runs",
           "successful",
           "failed",
-          "success_rate",
-          "cache_hit_rate",
-          "avg_latency_ms",
           "positive_feedback",
           "negative_feedback"
         ],
@@ -4089,8 +4035,6 @@
           "total_tokens",
           "cost_usd",
           "llm_calls",
-          "latency_ms",
-          "feedback_score",
           "created_at"
         ],
         "title": "RunSummary",
@@ -4987,11 +4931,8 @@
           "runs",
           "success_rate",
           "cache_hit_rate",
-          "p95_ms",
           "avg_cost_usd",
-          "avg_feedback",
-          "feedback_count",
-          "online_judge_score"
+          "feedback_count"
         ],
         "title": "TopicPerformance",
         "type": "object"
@@ -5607,11 +5548,6 @@
             "title": "Total Tokens Pct"
           }
         },
-        "required": [
-          "total_tokens_pct",
-          "cost_usd_pct",
-          "runs_pct"
-        ],
         "title": "Change",
         "type": "object"
       }

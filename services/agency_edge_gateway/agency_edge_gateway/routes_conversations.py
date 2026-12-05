@@ -28,8 +28,8 @@ def _repo() -> ConversationRepository:
 @conversations_router.get("", summary="My conversations (pinned first, then most recent)")
 async def list_conversations(
     user: CurrentUser,
-    limit: int = Query(default=50, ge=1, le=200),
-    q: str | None = Query(default=None, max_length=100, description="Only titles containing this text"),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    q: Annotated[str | None, Query(max_length=100, description="Only titles containing this text")] = None,
 ) -> list[ConversationSummary]:
     return [ConversationSummary(**r) for r in await _repo().recent(user.id, limit=limit, query=q or None)]
 

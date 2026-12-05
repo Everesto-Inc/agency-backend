@@ -21,7 +21,8 @@ from agency_platform.llm.tiers import Tier
 from model_gateway.catalog import ClassifierConfig, RoutingConfig
 
 _CODE_RE = re.compile(r"```|Traceback \(most recent call last\)|\bdef \w+\(|\bclass \w+[:(]|;\s*$|\{\s*\"", re.M)
-_STEP_RE = re.compile(r"(?m)^\s*(?:\d+[.)]|[-*])\s+|\b(?:then|after that|finally|first|second|next)\b", re.I)
+# a numbered / bulleted line OR a sequencing word (explicit groups: either alternative matches on its own)
+_STEP_RE = re.compile(r"(?m)(?:^\s*(?:\d+[.)]|[-*])\s+)|(?:\b(?:then|after that|finally|first|second|next)\b)", re.I)
 
 JudgeFn = Callable[[str], Awaitable[Tier | None]]
 

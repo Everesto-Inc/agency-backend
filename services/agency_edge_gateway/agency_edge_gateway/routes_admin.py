@@ -4,7 +4,7 @@ canaries, quality (evals + drift), eval-case curation, account management.
 Thin HTTP layer: every query lives in agency_platform.repositories."""
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field, field_validator
@@ -52,18 +52,19 @@ ACCOUNTS = ["Admin: accounts & runs"]
 
 # =========================================================== usage / billing
 @admin_router.get("/usage/topics", tags=USAGE, summary="Tokens and cost per topic across all users")
-async def usage_by_topic(_: AdminUser, days: int = Query(30, ge=1, le=366)) -> TopicUsageReport:
+async def usage_by_topic(_: AdminUser, days: Annotated[int, Query(ge=1, le=366)] = 30) -> TopicUsageReport:
     per_topic = await UsageRepository(get_db()).by_topic(from_day=since(days))
     return {"days": days, "total": total(per_topic), "by_topic": per_topic}
 
 
 @admin_router.get("/usage/users", tags=USAGE, summary="Top users by cost, with per-topic breakdown")
-async def usage_top_users(_: AdminUser, days: int = Query(30, ge=1, le=366), limit: int = Query(50, ge=1, le=500)) -> list[UserUsage]:
+async def usage_top_users(_: AdminUser, days: Annotated[int, Query(ge=1, le=366)] = 30,
+                          limit: Annotated[int, Query(ge=1, le=500)] = 50) -> list[UserUsage]:
     return await UsageRepository(get_db()).top_users(from_day=since(days), limit=limit)
 
 
 @admin_router.get("/usage/users/{user_id}", tags=USAGE, summary="One user's usage per topic (+ daily series)")
-async def usage_for_user(user_id: uuid.UUID, _: AdminUser, days: int = Query(30, ge=1, le=366)) -> UserUsageDetail:
+async def usage_for_user(user_id: uuid.UUID, _: AdminUser, days: Annotated[int, Query(ge=1, le=366)] = 30) -> UserUsageDetail:
     repo = UsageRepository(get_db())
     per_topic = await repo.by_topic(from_day=since(days), user_id=str(user_id))
     return {
@@ -148,10 +149,10 @@ class GuardrailEvent(BaseModel):
     service: str
     kind: str
     action: str
-    topic: str | None
-    user_id: str | None
-    user_email: str | None
-    request_id: str | None
+    topic: str | None = None
+    user_id: str | None = None
+    user_email: str | None = None
+    request_id: str | None = None
     detail: str
 
 
@@ -165,10 +166,10 @@ class GuardrailReport(BaseModel):
 @admin_router.get("/guardrails", tags=GUARDRAILS, summary="Guardrails that fired: totals, per day, latest events")
 async def guardrail_report(
     _: AdminUser,
-    days: int = Query(7, ge=1, le=90),
-    kind: str | None = Query(None, max_length=32, description="Only this kind in `recent`"),
-    limit: int = Query(100, ge=1, le=500),
-    before: datetime | None = Query(None, description="Older events (paging): created_at of the last one you have"),
+    days: Annotated[int, Query(ge=1, le=90)] = 7,
+    kind: Annotated[str | None, Query(max_length=32, description="Only this kind in `recent`")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    before: Annotated[datetime | None, Query(description="Older events (paging): created_at of the last one you have")] = None,
 ) -> GuardrailReport:
     """Never contains users' text — only what fired, where, and short technical detail."""
     repo = GuardrailRepository(get_db())
@@ -192,7 +193,7 @@ class EvalCaseUpdate(BaseModel):
 @admin_router.get("/eval-cases", tags=QUALITY, summary="Feedback-derived eval case candidates")
 async def list_eval_cases(
     _: AdminUser, topic: str | None = None, status: str = "candidate", label: str | None = None,
-    limit: int = Query(100, ge=1, le=500),
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[EvalCaseCandidate]:
     return await EvalRepository(get_db()).list_cases(topic=topic, status=status, label=label, limit=limit)
 
@@ -229,8 +230,8 @@ async def set_plan(user_id: uuid.UUID, body: PlanChange, _: AdminUser) -> PlanCh
 @admin_router.get("/users", tags=ACCOUNTS, summary="List accounts (plan=none: waiting for activation)")
 async def list_users(
     _: AdminUser,
-    plan: str | None = Query(default=None, max_length=64, description="Only this plan, e.g. none"),
-    limit: int = Query(default=100, ge=1, le=500),
+    plan: Annotated[str | None, Query(max_length=64, description="Only this plan, e.g. none")] = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
 ) -> list[AccountSummary]:
     """Activate an account with PUT /users/{user_id}/plan."""
     rows = await AccountRepository(get_db()).list_accounts(plan, limit)
@@ -287,7 +288,7 @@ async def enable_user(user_id: uuid.UUID, _: AdminUser) -> None:
 
 class QuestionLimit(BaseModel):
     daily_question_limit: int | None = Field(
-        ..., ge=0, le=10_000, description="Questions per day for this account; null = back to the default")
+        None, ge=0, le=10_000, description="Questions per day for this account; null = back to the default")
 
 
 @admin_router.put("/users/{user_id}/question-limit", status_code=204, tags=ACCOUNTS,
@@ -301,7 +302,7 @@ async def set_question_limit(user_id: uuid.UUID, body: QuestionLimit, _: AdminUs
 
 @admin_router.get("/runs", tags=ACCOUNTS, summary="Recent runs across all users")
 async def recent_runs(
-    _: AdminUser, topic: str | None = None, status: str | None = None, limit: int = Query(50, ge=1, le=500)
+    _: AdminUser, topic: str | None = None, status: str | None = None, limit: Annotated[int, Query(ge=1, le=500)] = 50
 ) -> list[AdminRun]:
     rows = await RunRepository(get_db()).recent(topic=topic, status=status, limit=limit)
     return [r | {"cost_usd": f(r["cost_usd"]), "cache_hit": bool(r["cache_hit"])} for r in rows]

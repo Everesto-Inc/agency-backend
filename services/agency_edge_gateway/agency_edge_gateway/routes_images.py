@@ -80,7 +80,7 @@ async def _viewer_id(request: Request) -> str | None:
 
 
 @images_router.get("/{image_id}")
-async def get_image(request: Request, image_id: str = Path(pattern=r"^[0-9a-f]{64}$")) -> Response:
+async def get_image(request: Request, image_id: Annotated[str, Path(pattern=r"^[0-9a-f]{64}$")]) -> Response:
     meta, data = await image_store(request).read(image_id)
     private = meta.kind == "upload"
     if private and meta.user_id != await _viewer_id(request):

@@ -11,7 +11,7 @@ Files live in the bucket (agency/datasets/<name>/v<n>.jsonl); the quality worker
 every 2 min) runs queued tests as the eval service account, with the draft sent per request.
 """
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Path, Query, Request
 from pydantic import BaseModel, Field
@@ -66,19 +66,19 @@ class ConfigTest(BaseModel):
     dataset_id: int
     dataset_name: str
     dataset_version: int
-    draft_id: int | None
+    draft_id: int | None = None
     max_cases: int
     status: str = Field(description="queued · running · cancelling · done · failed · cancelled")
     created_by: str
     created_at: datetime
-    started_at: datetime | None
-    finished_at: datetime | None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
     done_cases: int
     total_cases: int
     estimated_cost_usd: float | None = None
     summary: dict[str, Any] | None = Field(None, description="per variant (live / draft): pass rate, judge, cost, p95, models")
     results: list[dict[str, Any]] | None = Field(None, description="per case: both variants side by side")
-    error: str | None
+    error: str | None = None
 
 
 def _store(request: Request) -> ObjectStore:
@@ -92,8 +92,8 @@ def _store(request: Request) -> ObjectStore:
 @experiments_router.post("/datasets", status_code=201, summary="Upload a test dataset (JSONL) — a new version",
                          responses=openapi.errors(413, 422, 503))
 async def upload_dataset(request: Request, admin: AdminUser,
-                         name: str = Query(..., pattern=DATASET_NAME, description="e.g. ev-basics"),
-                         comment: str = Query("", max_length=300)) -> Dataset:
+                         name: Annotated[str, Query(pattern=DATASET_NAME, description="e.g. ev-basics")],
+                         comment: Annotated[str, Query(max_length=300)] = "") -> Dataset:
     """One JSON object per line: {"id", "topic", "prompt", "checks": {...}, "rubric", "reference", "tags"} —
     same format as evals/datasets/*.jsonl. Errors come back per line; nothing is stored unless all lines are valid."""
     parsed = parse_jsonl(await request.body(), set(topics().enabled()))
@@ -115,8 +115,8 @@ async def list_datasets(_: AdminUser) -> list[Dataset]:
 
 
 @experiments_router.get("/datasets/{dataset_id}/preview", summary="A dataset's cases", responses=openapi.errors(404))
-async def preview_dataset(request: Request, _: AdminUser, dataset_id: int = Path(...),
-                          limit: int = Query(20, ge=1, le=500)) -> DatasetPreview:
+async def preview_dataset(request: Request, _: AdminUser, dataset_id: Annotated[int, Path()],
+                          limit: Annotated[int, Query(ge=1, le=500)] = 20) -> DatasetPreview:
     row = await DatasetRepository(get_db()).get(dataset_id)
     if row is None:
         raise NotFoundError("Dataset not found")
