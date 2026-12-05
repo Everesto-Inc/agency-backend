@@ -76,26 +76,33 @@ def structured_offers(html: str) -> list[StructuredOffer]:
         except ValueError:   # incl. json.JSONDecodeError
             continue
         for node in _walk(data):
-            if "product" not in _types(node):
-                continue
-            name = node.get("name") if isinstance(node.get("name"), str) else None
-            offers = node.get("offers")
-            for offer in _walk(offers) if offers else []:
-                if not ({"offer", "aggregateoffer"} & _types(offer)):
-                    continue
-                exact = _to_float(offer.get("price"))
-                price = exact or _to_float(offer.get("lowPrice"))
-                currency = offer.get("priceCurrency")
-                if price is None or not isinstance(currency, str) or len(currency) != 3:
-                    continue
-                availability = str(offer.get("availability", "")).lower()
-                condition = str(offer.get("itemCondition", "")).lower().rsplit("/", 1)[-1]
-                found.append(StructuredOffer(
-                    title=name,
-                    price=price,
-                    currency=currency.upper(),
-                    condition=_CONDITIONS.get(condition),
-                    in_stock=None if not availability else ("instock" in availability or "limitedavailability" in availability),
-                    from_price=exact is None,
-                ))
+            if "product" in _types(node):
+                found += _product_offers(node)
     return found
+
+
+def _product_offers(node: dict[str, Any]) -> list[StructuredOffer]:
+    """Pure: the usable offers of one schema.org Product node."""
+    name = node.get("name") if isinstance(node.get("name"), str) else None
+    offers = node.get("offers")
+    out = []
+    for offer in _walk(offers) if offers else []:
+        if {"offer", "aggregateoffer"} & _types(offer) and (o := _offer(offer, name)):
+            out.append(o)
+    return out
+
+
+def _offer(offer: dict[str, Any], name: str | None) -> StructuredOffer | None:
+    """Pure: one Offer / AggregateOffer → price, currency, condition, stock (None without a price + ISO currency)."""
+    exact = _to_float(offer.get("price"))
+    price = exact or _to_float(offer.get("lowPrice"))
+    currency = offer.get("priceCurrency")
+    if price is None or not isinstance(currency, str) or len(currency) != 3:
+        return None
+    availability = str(offer.get("availability", "")).lower()
+    condition = str(offer.get("itemCondition", "")).lower().rsplit("/", 1)[-1]
+    in_stock = None
+    if availability:
+        in_stock = "instock" in availability or "limitedavailability" in availability
+    return StructuredOffer(title=name, price=price, currency=currency.upper(), condition=_CONDITIONS.get(condition),
+                           in_stock=in_stock, from_price=exact is None)

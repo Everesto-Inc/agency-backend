@@ -113,8 +113,12 @@ async def parse_intent(state: EVState, deps: Deps) -> dict[str, Any]:
         # no single named car to look up: the tool agent picks what it needs (catalogue, prices, calculators)
         return {"question_kind": "general", "country_code": country_of(intent.country_code),
                 "annual_mileage_km": intent.annual_mileage_km}
-    intent.vehicle_a_year = intent.vehicle_a_year or 2025
+    return _named_car_state(intent)
 
+
+def _named_car_state(intent: ParsedIntent) -> dict[str, Any]:
+    """Pure: a question about a named car → the flow state, with every default it assumed spelled out."""
+    intent.vehicle_a_year = intent.vehicle_a_year or 2025
     vehicle_b = None
     if intent.comparison_mode == "ev_vs_ev" and intent.vehicle_b_make and intent.vehicle_b_model:
         vehicle_b = {"make": intent.vehicle_b_make, "model": intent.vehicle_b_model,
@@ -253,29 +257,36 @@ async def pictures(state: EVState, deps: Deps) -> dict[str, Any]:
     _, sources = _deps(deps)
     found: list[dict[str, str]] = []
     for vkey, skey in (("vehicle_a", "specs_a"), ("vehicle_b", "specs_b")):
-        vehicle, specs = state.get(vkey), state.get(skey) or {}
-        if not vehicle:
-            continue
-        alt = f"{vehicle.get('year', '')} {vehicle.get('make', '')} {vehicle.get('model', '')}".strip()
-        candidates = [specs["image_url"]] if specs.get("image_url") else []
-        from_search = not candidates
-        if from_search:
-            try:
-                candidates = await sources.image_candidates(vehicle["make"], vehicle["model"], vehicle["year"])
-            except AppError:
-                candidates = []
-        for url in candidates:
-            path = await store.save_from_url(url, alt=alt)
-            if path:
-                found.append({"path": path, "alt": alt, "source": urlsplit(url).hostname or ""})
-                if from_search:
-                    await repository.set_image_url(vehicle["make"], vehicle["model"], vehicle["year"],
-                                                   vehicle.get("trim", ""), url)
-                break
+        vehicle = state.get(vkey)
+        if vehicle and (pic := await _picture(vehicle, state.get(skey) or {}, store, sources)):
+            found.append(pic)
     if not found:
         note = "\n\n*I couldn't find a usable picture this time.*"
         return {"analysis": (state.get("analysis") or "") + note, "pictures": []}
     return {"analysis": f"{state.get('analysis') or ''}\n\n{images_markdown(found)}", "pictures": found}
+
+
+async def _picture(vehicle: dict[str, Any], specs: dict[str, Any], store: Any,
+                   sources: FactSources) -> dict[str, str] | None:
+    """One car's picture: the one cached with its specs, else the first image-search hit we can store
+    (remembered with the specs for next time)."""
+    alt = f"{vehicle.get('year', '')} {vehicle.get('make', '')} {vehicle.get('model', '')}".strip()
+    candidates = [specs["image_url"]] if specs.get("image_url") else []
+    from_search = not candidates
+    if from_search:
+        try:
+            candidates = await sources.image_candidates(vehicle["make"], vehicle["model"], vehicle["year"])
+        except AppError:
+            candidates = []
+    for url in candidates:
+        path = await store.save_from_url(url, alt=alt)
+        if not path:
+            continue
+        if from_search:
+            await repository.set_image_url(vehicle["make"], vehicle["model"], vehicle["year"],
+                                           vehicle.get("trim", ""), url)
+        return {"path": path, "alt": alt, "source": urlsplit(url).hostname or ""}
+    return None
 
 
 async def log_run(state: EVState, deps: Deps) -> dict[str, Any]:

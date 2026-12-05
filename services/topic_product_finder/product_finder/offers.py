@@ -78,14 +78,33 @@ async def _offer(url: str, html: str, title: str, text: str, ctx: RunContext) ->
     shop = domain(url)
     carrier = is_carrier(shop)   # phone shops: the model must read whether the price needs a plan
     if params().extraction.prefer_structured_data and not carrier:
-        structured = [s for s in structured_offers(html) if not s.from_price]   # "from" prices: not this offer's
-        if len(structured) == 1 or (structured and len({o.price for o in structured}) == 1):
-            s = structured[0]
-            return Offer(id=oid, retailer=shop, url=url, title=(s.title or title)[:300], price=s.price,
-                         currency=s.currency, condition=s.condition, in_stock=s.in_stock, source="structured_data",
-                         variant=storage_in(s.title or title))
+        if (found := _structured_offer(oid, shop, url, html, title)) is not None:
+            return found
     if len(text) < 200:
         return None
+    ex = await _extract(url, title, text, ctx)
+    if ex is None:
+        return None
+    shipping = ex.shipping if ex.shipping is not None and (ex.shipping == 0 or number_appears(ex.shipping, text)) else None
+    return Offer(id=oid, retailer=shop, url=url, title=(ex.title or title)[:300], price=ex.price,
+                 currency=ex.currency.upper(), shipping=shipping, condition=ex.condition, in_stock=ex.in_stock,
+                 source="llm_verified", variant=(ex.variant or storage_in(ex.title or title) or None),
+                 requires_plan=ex.requires_plan if ex.requires_plan is not None else (bool(carrier) or None))
+
+
+def _structured_offer(oid: str, shop: str, url: str, html: str, title: str) -> Offer | None:
+    """The page's schema.org offer, when it declares exactly one price ("from" prices are not this offer's)."""
+    structured = [s for s in structured_offers(html) if not s.from_price]
+    if not structured or len({o.price for o in structured}) != 1:
+        return None
+    s = structured[0]
+    return Offer(id=oid, retailer=shop, url=url, title=(s.title or title)[:300], price=s.price,
+                 currency=s.currency, condition=s.condition, in_stock=s.in_stock, source="structured_data",
+                 variant=storage_in(s.title or title))
+
+
+async def _extract(url: str, title: str, text: str, ctx: RunContext) -> PageExtraction | None:
+    """The model reads the page; its price is kept only when it really is on the page (grounding check)."""
     p = ctx.prompt("extractor")
     try:
         ex = await ctx.llm.structured(
@@ -100,8 +119,4 @@ async def _offer(url: str, html: str, title: str, text: str, ctx: RunContext) ->
         logger.warning("extracted price not on page; dropped", extra={"url": url})
         await guardrail("grounding", "dropped", topic="product_finder", detail=f"price not on {urlsplit(url).hostname}")
         return None
-    shipping = ex.shipping if ex.shipping is not None and (ex.shipping == 0 or number_appears(ex.shipping, text)) else None
-    return Offer(id=oid, retailer=shop, url=url, title=(ex.title or title)[:300], price=ex.price,
-                 currency=ex.currency.upper(), shipping=shipping, condition=ex.condition, in_stock=ex.in_stock,
-                 source="llm_verified", variant=(ex.variant or storage_in(ex.title or title) or None),
-                 requires_plan=ex.requires_plan if ex.requires_plan is not None else (bool(carrier) or None))
+    return ex

@@ -79,6 +79,30 @@ def _xml_text(s: str) -> str:
              .replace("&amp;", "&"))
 
 
+def _col_index(col: str) -> int:
+    """Pure: "A" → 0, "Z" → 25, "AA" → 26."""
+    ci = 0
+    for ch in col:
+        ci = ci * 26 + (ord(ch) - 64)
+    return ci - 1
+
+
+def _cell_value(attrs: str, inner: str, shared: list[str]) -> Any:
+    """Pure: one <c> cell → shared string, inline string, or number (None when empty)."""
+    m = _VALUE.search(inner)
+    if 't="s"' in attrs:
+        return shared[int(m.group(1))] if m else None
+    if 't="inlineStr"' in attrs or 't="str"' in attrs:
+        return _xml_text("".join(_TEXT.findall(inner))) or (m.group(1) if m else None)
+    return float(m.group(1)) if m else None
+
+
+def _shared_strings(z: zipfile.ZipFile) -> list[str]:
+    if "xl/sharedStrings.xml" not in z.namelist():
+        return []
+    return [_xml_text("".join(_TEXT.findall(si))) for si in _SI.findall(z.read("xl/sharedStrings.xml").decode())]
+
+
 def xlsx_rows(data: bytes, max_bytes: int = 20_000_000) -> list[list[Any]]:
     """Pure: the first sheet of an .xlsx as rows of values (shared strings resolved). Enough for simple
     statistical sheets; no formulas, no styles. Regex instead of an XML parser: no entity expansion at all."""
@@ -86,25 +110,12 @@ def xlsx_rows(data: bytes, max_bytes: int = 20_000_000) -> list[list[Any]]:
         names = z.namelist()
         if sum(i.file_size for i in z.infolist()) > max_bytes:
             raise ValueError("xlsx too large")
-        shared = [_xml_text("".join(_TEXT.findall(si))) for si in _SI.findall(z.read("xl/sharedStrings.xml").decode())] \
-            if "xl/sharedStrings.xml" in names else []
+        shared = _shared_strings(z)
         sheet = next(n for n in sorted(names) if n.startswith("xl/worksheets/sheet"))
         xml = z.read(sheet).decode()
     rows: dict[int, dict[int, Any]] = {}
     for col, row, attrs, inner in _CELL.findall(xml):
-        inner = inner or ""
-        ci = 0
-        for ch in col:
-            ci = ci * 26 + (ord(ch) - 64)
-        if 't="s"' in attrs:
-            m = _VALUE.search(inner)
-            value: Any = shared[int(m.group(1))] if m else None
-        elif 't="inlineStr"' in attrs or 't="str"' in attrs:
-            value = _xml_text("".join(_TEXT.findall(inner))) or (_VALUE.search(inner).group(1) if _VALUE.search(inner) else None)
-        else:
-            m = _VALUE.search(inner)
-            value = float(m.group(1)) if m else None
-        rows.setdefault(int(row), {})[ci - 1] = value
+        rows.setdefault(int(row), {})[_col_index(col)] = _cell_value(attrs, inner or "", shared)
     return [[cells.get(i) for i in range(max(cells) + 1)] for _, cells in sorted(rows.items()) if cells]
 
 
@@ -118,15 +129,22 @@ def parse_oil_bulletin(rows: list[list[Any]], names: dict[str, str], url: str) -
     serial = next((r[0] for r in rows if r and isinstance(r[0], float)), None)
     period = (date(1899, 12, 30) + timedelta(days=int(serial))).isoformat() if serial else "latest"
     by_name = {r[0].strip().lower(): r for r in rows if r and isinstance(r[0], str)}
+    cols = (("petrol_price_per_liter", col_petrol), ("diesel_price_per_liter", col_diesel))
     out = []
     for cc, name in names.items():
         r = by_name.get(name.lower())
-        if r is None:
-            continue
-        for metric, col in (("petrol_price_per_liter", col_petrol), ("diesel_price_per_liter", col_diesel)):
-            v = r[col] if col < len(r) else None
-            if isinstance(v, int | float) and v > 0:
-                out.append(PriceRow(cc, metric, round(v / 1000, 4), "EUR", period, f"{OIL_BULLETIN} · week of {period}", url))
+        if r is not None:
+            out += _oil_prices(cc, r, cols, period, url)
+    return out
+
+
+def _oil_prices(cc: str, r: list[Any], cols: tuple[tuple[str, int], ...], period: str, url: str) -> list[PriceRow]:
+    """Pure: one country's row → its petrol / diesel prices in € per litre."""
+    out = []
+    for metric, col in cols:
+        v = r[col] if col < len(r) else None
+        if isinstance(v, int | float) and v > 0:
+            out.append(PriceRow(cc, metric, round(v / 1000, 4), "EUR", period, f"{OIL_BULLETIN} · week of {period}", url))
     return out
 
 

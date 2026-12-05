@@ -43,6 +43,16 @@ def running_costs(consumption_kwh_100km: float, km_per_year: int, electricity_eu
     return out
 
 
+def _power_at(points: list[tuple[float, float]], pct: float) -> float:
+    """Pure: charging power at a state of charge, linear between the curve's points (flat beyond its ends)."""
+    if pct <= points[0][0]:
+        return points[0][1]
+    for (p0, w0), (p1, w1) in pairwise(points):
+        if p0 <= pct <= p1:
+            return w0 + (w1 - w0) * (pct - p0) / (p1 - p0) if p1 > p0 else w1
+    return points[-1][1]
+
+
 def charging_minutes(battery_kwh: float, curve: list[dict[str, float]], from_pct: int, to_pct: int,
                      charger_kw: float | None = None, dc_max_kw: float | None = None) -> float | None:
     """Pure: minutes from from_pct to to_pct, step by step along the car's charging curve (power by state of
@@ -50,20 +60,9 @@ def charging_minutes(battery_kwh: float, curve: list[dict[str, float]], from_pct
     if not battery_kwh or to_pct <= from_pct:
         return None
     points = sorted((p["percentage"], p["power"]) for p in curve if p.get("power"))
-
-    def power_at(pct: float) -> float | None:
-        if not points:
-            return dc_max_kw
-        if pct <= points[0][0]:
-            return points[0][1]
-        for (p0, w0), (p1, w1) in pairwise(points):
-            if p0 <= pct <= p1:
-                return w0 + (w1 - w0) * (pct - p0) / (p1 - p0) if p1 > p0 else w1
-        return points[-1][1]
-
     minutes = 0.0
     for pct in range(from_pct, to_pct):
-        kw = power_at(pct + 0.5)
+        kw = _power_at(points, pct + 0.5) if points else dc_max_kw
         if not kw:
             return None
         if charger_kw:
@@ -80,6 +79,13 @@ def _row_out(r: dict[str, Any]) -> dict[str, Any]:
             "ac_max_kw": r.get("ac_max_kw")}
 
 
+def _within(value: float | None, limit_v: float, op: str) -> bool:
+    """Pure: a known value on the right side of a min (">=") or max ("<=") limit."""
+    if value is None:
+        return False
+    return value >= limit_v if op == ">=" else value <= limit_v
+
+
 async def search_catalog(make: str | None = None, min_battery_kwh: float | None = None,
                          max_battery_kwh: float | None = None, min_range_km: float | None = None,
                          min_dc_kw: float | None = None, max_consumption_kwh_100km: float | None = None,
@@ -93,8 +99,7 @@ async def search_catalog(make: str | None = None, min_battery_kwh: float | None 
               ("consumption_kwh_100km", max_consumption_kwh_100km, "<="), ("release_year", min_model_year, ">=")]
     for field, limit_v, op in checks:
         if limit_v is not None:
-            rows = [r for r in rows if r.get(field) is not None
-                    and (r[field] >= limit_v if op == ">=" else r[field] <= limit_v)]
+            rows = [r for r in rows if _within(r.get(field), limit_v, op)]
     key = {"range": ("est_range_km", True), "battery": ("usable_battery_kwh", True), "dc_power": ("dc_max_kw", True),
            "efficiency": ("consumption_kwh_100km", False), "newest": ("release_year", True)}.get(sort_by, ("est_range_km", True))
     rows = sorted((r for r in rows if r.get(key[0]) is not None), key=lambda r: r[key[0]], reverse=key[1])
@@ -130,6 +135,15 @@ def make_energy_prices(sources, ctx):
     return energy_prices
 
 
+def _ice_consumption(fuel: str, given: float | None, assumptions: list[str]) -> float:
+    """The fuel car's L/100 km: the one given, else the assumed average (noted in assumptions)."""
+    if given:
+        return given
+    value = params().assumptions.avg_ice_fuel_consumption_l_per_100km
+    assumptions.append(f"{fuel} car uses {value} L/100 km (assumed average)")
+    return value
+
+
 def make_running_costs(energy_prices):
     async def costs(country_code: str, consumption_kwh_100km: float, km_per_year: int | None = None,
                     compare_fuel: str | None = None, ice_l_100km: float | None = None, **_: Any) -> dict[str, Any]:
@@ -142,9 +156,7 @@ def make_running_costs(energy_prices):
         fuel = None
         if compare_fuel in ("petrol", "diesel"):
             fuel = prices.get(f"{compare_fuel}_price_per_liter", {})
-            if not ice_l_100km:
-                ice_l_100km = params().assumptions.avg_ice_fuel_consumption_l_per_100km
-                assumptions.append(f"{compare_fuel} car uses {ice_l_100km} L/100 km (assumed average)")
+            ice_l_100km = _ice_consumption(compare_fuel, ice_l_100km, assumptions)
         result = running_costs(consumption_kwh_100km, km, elec["value"], ice_l_100km if fuel else None,
                                fuel.get("value") if fuel else None)
         return {**result, "currency": elec["currency"], "km_per_year": km, "assumptions": assumptions,

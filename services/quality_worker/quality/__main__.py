@@ -34,6 +34,38 @@ def _append(path: str, text: str) -> None:
         f.write(text)
 
 
+async def _offline_topic(topic: str, args: argparse.Namespace, client: AgencyClient, judge: Judge,
+                         repo: EvalRepository | None):
+    """One topic's offline suite: run + judge every case, write the report, gate against the baseline.
+    → (summary, gate or None), or None when the topic has no cases."""
+    s = settings()
+    cfg = evals()
+    cases = load_cases(s.evals_dir, topic, args.tags)
+    if not cases:
+        print(f"[{topic}] no cases in {s.evals_dir}/datasets/{topic}.jsonl -- skipped")
+        return None
+
+    async def run(case):
+        return await client.run_topic(topic, case.prompt, cfg.offline.request_timeout_s)
+
+    async def score(case, out):
+        return await judge.judge(topic=topic, question=case.prompt, answer=out.answer, artifacts=out.artifacts,
+                                 rubric=case.rubric, reference=case.reference)
+
+    report = await offline.run_suite(topic, cases, run, score, concurrency=cfg.offline.concurrency,
+                                     git_sha=s.git_sha, label=args.label)
+    path = offline.write_report(report, s.evals_dir / "reports")
+    summary = report.summary()
+    gate = evaluate_gate(summary, load_baseline(s.evals_dir, topic), cfg.gate) if args.gate else None
+    if repo is not None:
+        await offline.persist(repo, report, gate.passed if gate else None)
+    if args.update_baseline:
+        save_baseline(s.evals_dir, summary)
+    print(f"[{topic}] pass {summary['pass_rate']:.0%}  judge {summary['mean_judge_score']}  "
+          f"${summary['mean_cost_usd']:.4f}/case  p95 {summary['p95_latency_ms']}ms  -> {path}")
+    return summary, gate
+
+
 async def _offline(args: argparse.Namespace, http: httpx.AsyncClient) -> int:
     s = settings()
     cfg = evals()
@@ -44,33 +76,13 @@ async def _offline(args: argparse.Namespace, http: httpx.AsyncClient) -> int:
     gate_results, summaries, exit_code = [], {}, 0
 
     for topic in names:
-        cases = load_cases(s.evals_dir, topic, args.tags)
-        if not cases:
-            print(f"[{topic}] no cases in {s.evals_dir}/datasets/{topic}.jsonl -- skipped")
+        result = await _offline_topic(topic, args, client, judge, repo)
+        if result is None:
             continue
-
-        async def run(case, _t=topic):
-            return await client.run_topic(_t, case.prompt, cfg.offline.request_timeout_s)
-
-        async def score(case, out, _t=topic):
-            return await judge.judge(topic=_t, question=case.prompt, answer=out.answer, artifacts=out.artifacts,
-                                     rubric=case.rubric, reference=case.reference)
-
-        report = await offline.run_suite(topic, cases, run, score, concurrency=cfg.offline.concurrency,
-                                         git_sha=s.git_sha, label=args.label)
-        path = offline.write_report(report, s.evals_dir / "reports")
-        summary = report.summary()
-        summaries[topic] = summary
-        gate = evaluate_gate(summary, load_baseline(s.evals_dir, topic), cfg.gate) if args.gate else None
+        summaries[topic], gate = result
         if gate:
             gate_results.append(gate)
             exit_code |= 0 if gate.passed else 1
-        if repo is not None:
-            await offline.persist(repo, report, gate.passed if gate else None)
-        if args.update_baseline:
-            save_baseline(s.evals_dir, summary)
-        print(f"[{topic}] pass {summary['pass_rate']:.0%}  judge {summary['mean_judge_score']}  "
-              f"${summary['mean_cost_usd']:.4f}/case  p95 {summary['p95_latency_ms']}ms  -> {path}")
 
     if gate_results:
         md = markdown(gate_results, summaries)
