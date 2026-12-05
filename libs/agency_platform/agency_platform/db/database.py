@@ -115,16 +115,19 @@ def _decode_rows(description: Sequence[Sequence[Any]] | None, rows: Iterable[Seq
     json_cols = {i for i, d in enumerate(description) if d[1] == FIELD_TYPE.JSON}
     out: list[dict[str, Any]] = []
     for row in rows:
-        rec: dict[str, Any] = {}
-        for i, value in enumerate(row):
-            if value is not None:
-                if i in json_cols:
-                    value = json.loads(value.decode() if isinstance(value, bytes | bytearray) else value)
-                elif isinstance(value, datetime) and value.tzinfo is None:
-                    value = value.replace(tzinfo=UTC)
-            rec[names[i]] = value
-        out.append(rec)
+        out.append({names[i]: _decode_value(value, i in json_cols) for i, value in enumerate(row)})
     return out
+
+
+def _decode_value(value: Any, is_json: bool) -> Any:
+    """Pure: JSON columns → Python objects, naive DATETIMEs → UTC-aware."""
+    if value is None:
+        return None
+    if is_json:
+        return json.loads(value.decode() if isinstance(value, bytes | bytearray) else value)
+    if isinstance(value, datetime) and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
 
 
 def placeholders(n: int) -> str:

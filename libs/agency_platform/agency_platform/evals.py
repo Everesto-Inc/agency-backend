@@ -65,20 +65,9 @@ def parse_jsonl(data: bytes, known_topics: set[str] | None = None, max_errors: i
     for n, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        try:
-            case = EvalCase.model_validate(json.loads(line))
-        except json.JSONDecodeError as exc:
-            err(n, f"not JSON: {exc.msg}")
-            continue
-        except ValidationError as exc:
-            e = exc.errors()[0]
-            err(n, f"{'.'.join(str(p) for p in e['loc']) or 'case'}: {e['msg']}")
-            continue
-        if known_topics is not None and case.topic not in known_topics:
-            err(n, f"unknown topic '{case.topic}' (known: {', '.join(sorted(known_topics))})")
-            continue
-        if case.id in seen:
-            err(n, f"duplicate id '{case.id}'")
+        case, problem = _parse_case(line, known_topics, seen)
+        if case is None:
+            err(n, problem)
             continue
         seen.add(case.id)
         out.cases.append(case)
@@ -87,6 +76,22 @@ def parse_jsonl(data: bytes, known_topics: set[str] | None = None, max_errors: i
     if not out.cases and not out.errors:
         err(0, "no cases in the file")
     return out
+
+
+def _parse_case(line: str, known_topics: set[str] | None, seen: set[str]) -> tuple[EvalCase | None, str]:
+    """Pure: one JSONL line → (case, "") or (None, what is wrong with it)."""
+    try:
+        case = EvalCase.model_validate(json.loads(line))
+    except json.JSONDecodeError as exc:
+        return None, f"not JSON: {exc.msg}"
+    except ValidationError as exc:
+        e = exc.errors()[0]
+        return None, f"{'.'.join(str(p) for p in e['loc']) or 'case'}: {e['msg']}"
+    if known_topics is not None and case.topic not in known_topics:
+        return None, f"unknown topic '{case.topic}' (known: {', '.join(sorted(known_topics))})"
+    if case.id in seen:
+        return None, f"duplicate id '{case.id}'"
+    return case, ""
 
 
 def to_jsonl(cases: list[EvalCase]) -> bytes:

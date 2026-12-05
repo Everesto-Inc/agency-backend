@@ -22,18 +22,28 @@ def _variants(value: float) -> set[str]:
             continue
         if places == 0 and q != d:
             continue  # don't let 77.4 match "77"
-        int_part, _, frac = f"{q:f}".partition(".")
-        digits = int_part.lstrip("-")
-        groups = []
-        while digits:
-            groups.insert(0, digits[-3:])
-            digits = digits[:-3]
-        for sep in ("", ",", ".", " "):
-            grouped = sep.join(groups) if groups else "0"   # one group joins to itself
-            for dec in (".", ","):
-                if dec == sep and len(groups) > 1:
-                    continue
-                out.add(grouped + (dec + frac if frac else ""))
+        out |= _spellings(q)
+    return out
+
+
+def _thousands(digits: str) -> list[str]:
+    """Pure: "1234567" → ["1", "234", "567"]."""
+    groups = []
+    while digits:
+        groups.insert(0, digits[-3:])
+        digits = digits[:-3]
+    return groups
+
+
+def _spellings(q: Decimal) -> set[str]:
+    """Pure: every common way to write q — thousands separator "", ",", ".", " " × decimal mark "." or ","."""
+    int_part, _, frac = f"{q:f}".partition(".")
+    groups = _thousands(int_part.lstrip("-"))
+    tail = {dec: (dec + frac if frac else "") for dec in (".", ",")}
+    out: set[str] = set()
+    for sep in ("", ",", ".", " "):
+        grouped = sep.join(groups) if groups else "0"   # one group joins to itself
+        out |= {grouped + tail[dec] for dec in (".", ",") if not (dec == sep and len(groups) > 1)}
     return out
 
 

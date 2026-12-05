@@ -64,9 +64,7 @@ def error_envelope(code: str, message: str, details: dict | None = None) -> dict
     return body
 
 
-def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI:
-    configure_logging(settings.service_name, settings.log_level, settings.log_json)
-
+def _lifespan(settings: PlatformSettings, spec: ServiceSpec):
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         init_tracing(settings)
@@ -78,40 +76,52 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
             timeout=httpx.Timeout(30.0, connect=5.0),
             limits=httpx.Limits(max_connections=200, max_keepalive_connections=50),
         )
-        sync = None
-        if spec.use_db and spec.use_redis:   # Admin → Settings overrides, live in this process
-            from agency_platform.cache import get_redis
-            from agency_platform.config.overrides import SettingsSync
-            from agency_platform.db import get_db
-            sync = SettingsSync(get_db(), get_redis())
-            with contextlib.suppress(Exception):
-                await sync.check()            # before serving; failures are retried by the loop
-            sync.start()
+        sync = await _start_settings_sync(spec)
         for hook in spec.on_startup:
             await hook(app)
         logger.info("service started", extra={"environment": settings.environment})
         try:
             yield
         finally:
-            if sync is not None:
-                await sync.stop()
-            for hook in reversed(spec.on_shutdown):
-                try:
-                    await hook(app)
-                except Exception:
-                    logger.exception("shutdown hook failed")
-            await app.state.http.aclose()
-            if spec.use_redis:
-                await close_redis()
-            if spec.use_db:
-                await close_db()
+            await _shutdown(app, spec, sync)
+    return lifespan
 
+
+async def _start_settings_sync(spec: ServiceSpec):
+    """Admin → Settings overrides, live in this process (needs both MySQL and Redis)."""
+    if not (spec.use_db and spec.use_redis):
+        return None
+    from agency_platform.config.overrides import SettingsSync
+    sync = SettingsSync(get_db(), get_redis())
+    with contextlib.suppress(Exception):
+        await sync.check()            # before serving; failures are retried by the loop
+    sync.start()
+    return sync
+
+
+async def _shutdown(app: FastAPI, spec: ServiceSpec, sync) -> None:
+    if sync is not None:
+        await sync.stop()
+    for hook in reversed(spec.on_shutdown):
+        try:
+            await hook(app)
+        except Exception:
+            logger.exception("shutdown hook failed")
+    await app.state.http.aclose()
+    if spec.use_redis:
+        await close_redis()
+    if spec.use_db:
+        await close_db()
+
+
+def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI:
+    configure_logging(settings.service_name, settings.log_level, settings.log_json)
     docs = settings.expose_docs
     app = FastAPI(
         title=spec.title,
         description=spec.description,
         version=spec.version,
-        lifespan=lifespan,
+        lifespan=_lifespan(settings, spec),
         docs_url=f"{spec.docs_prefix}/docs" if docs else None,
         redoc_url=None,
         openapi_url=f"{spec.docs_prefix}/openapi.json" if docs else None,
@@ -119,6 +129,22 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
         generate_unique_id_function=openapi.operation_id,
     )
 
+    _add_middleware(app, settings, spec)
+    _add_error_handlers(app)
+    for router, prefix in spec.routers:
+        app.include_router(router, prefix=prefix)
+    _add_probes(app, settings, spec)
+    openapi.install(app, spec.tags)
+
+    @app.get("/metrics", include_in_schema=False)
+    async def metrics() -> Response:
+        # Not routed by the public ingress; scraped in-cluster only.
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    return app
+
+
+def _add_middleware(app: FastAPI, settings: PlatformSettings, spec: ServiceSpec) -> None:
     # Order: outermost first in execution = last added. CORS is added LAST (outermost) so every response —
     # including a 413 from the body limit or an error from an inner middleware — carries the CORS headers.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_body_bytes, overrides=spec.body_limits)
@@ -134,6 +160,8 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
             expose_headers=["X-Request-ID"],
         )
 
+
+def _add_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(_: Request, exc: AppError) -> JSONResponse:
         headers = {}
@@ -156,9 +184,8 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
         logger.exception("unhandled error")
         return JSONResponse(error_envelope("INTERNAL_ERROR", "Internal server error"), status_code=500)
 
-    for router, prefix in spec.routers:
-        app.include_router(router, prefix=prefix)
 
+def _add_probes(app: FastAPI, settings: PlatformSettings, spec: ServiceSpec) -> None:
     checks: dict[str, ReadinessCheck] = dict(spec.extra_readiness)
     if spec.use_db:
         async def _db() -> None:
@@ -175,24 +202,17 @@ def create_service_app(settings: PlatformSettings, spec: ServiceSpec) -> FastAPI
 
     @app.get("/health/ready", include_in_schema=False)
     async def ready() -> JSONResponse:
-        results: dict[str, str] = {}
-        for name, check in checks.items():
-            try:
-                await check()
-                results[name] = "ok"
-            except Exception as exc:  # report, don't raise: this is a probe
-                results[name] = f"fail: {type(exc).__name__}"
+        results = {name: await _probe(check) for name, check in checks.items()}
         ok = all(v == "ok" for v in results.values())
         return JSONResponse({"status": "ok" if ok else "degraded", "checks": results}, status_code=200 if ok else 503)
 
-    openapi.install(app, spec.tags)
 
-    @app.get("/metrics", include_in_schema=False)
-    async def metrics() -> Response:
-        # Not routed by the public ingress; scraped in-cluster only.
-        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
-
-    return app
+async def _probe(check: ReadinessCheck) -> str:
+    try:
+        await check()
+        return "ok"
+    except Exception as exc:  # report, don't raise: this is a probe
+        return f"fail: {type(exc).__name__}"
 
 
 def client_ip(request: Request, trusted_proxy_count: int, header: str = "") -> str:

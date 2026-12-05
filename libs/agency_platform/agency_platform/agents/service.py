@@ -22,6 +22,7 @@ from agency_platform.agents.runner import HEARTBEAT, RunRequest, TopicRunner
 from agency_platform.agents.schemas import SSE_EXAMPLE, FeedbackBody, RunBody, RunResponse, TopicInfo
 from agency_platform.agents.sessions import SessionStore
 from agency_platform.auth.deps import (
+    AuthenticatedUser,
     CurrentUser,
     authenticate_token,
     get_account_directory,
@@ -115,36 +116,48 @@ def build_topic_router(get_runner, tag: str) -> APIRouter:
     async def ws(websocket: WebSocket) -> None:
         await websocket.accept()
         runner: TopicRunner = get_runner()
-        try:
-            first = await asyncio.wait_for(websocket.receive_json(), timeout=_WS_AUTH_TIMEOUT_S)
-            if not isinstance(first, dict) or first.get("type") != "auth" or not first.get("token"):
-                await websocket.close(code=4401, reason="auth required")
-                return
-            user = await authenticate_token(str(first["token"]), get_token_service(), get_account_directory())
-        except (TimeoutError, AppError, ValueError):   # incl. json.JSONDecodeError
-            await websocket.close(code=4401, reason="auth failed")
+        user = await _ws_auth(websocket)
+        if user is None:
             return
         await websocket.send_json({"type": "ready", "topic": runner.topic})
         try:
             while True:
-                try:
-                    body = RunBody.model_validate(await websocket.receive_json())
-                except ValueError:   # incl. pydantic ValidationError and json.JSONDecodeError
-                    await websocket.send_json({"type": "error", "data": {"code": "BAD_REQUEST"}, "content": "Invalid message"})
-                    continue
-                try:
-                    prompt = await runner.preflight(user, body.prompt)
-                except AppError as exc:
-                    await websocket.send_json({"type": "error", "content": exc.message, "data": {"code": exc.code}})
-                    continue
-                req = RunRequest(user=user, prompt=prompt, session_id=body.session_id, request_id=uuid.uuid4().hex)
-                async for ev in runner.stream(req):
-                    if ev is not HEARTBEAT:
-                        await websocket.send_text(ev.model_dump_json())
+                await _ws_turn(websocket, runner, user)
         except WebSocketDisconnect:
             return
 
     return router
+
+
+async def _ws_auth(websocket: WebSocket) -> AuthenticatedUser | None:
+    """The first message must be {"type": "auth", "token": ...} within the timeout; else the socket is closed."""
+    try:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=_WS_AUTH_TIMEOUT_S)
+        if not isinstance(first, dict) or first.get("type") != "auth" or not first.get("token"):
+            await websocket.close(code=4401, reason="auth required")
+            return None
+        return await authenticate_token(str(first["token"]), get_token_service(), get_account_directory())
+    except (TimeoutError, AppError, ValueError):   # incl. json.JSONDecodeError
+        await websocket.close(code=4401, reason="auth failed")
+        return None
+
+
+async def _ws_turn(websocket: WebSocket, runner: TopicRunner, user: AuthenticatedUser) -> None:
+    """One question over the socket: validate, preflight, stream the events back (errors as events)."""
+    try:
+        body = RunBody.model_validate(await websocket.receive_json())
+    except ValueError:   # incl. pydantic ValidationError and json.JSONDecodeError
+        await websocket.send_json({"type": "error", "data": {"code": "BAD_REQUEST"}, "content": "Invalid message"})
+        return
+    try:
+        prompt = await runner.preflight(user, body.prompt)
+    except AppError as exc:
+        await websocket.send_json({"type": "error", "content": exc.message, "data": {"code": exc.code}})
+        return
+    req = RunRequest(user=user, prompt=prompt, session_id=body.session_id, request_id=uuid.uuid4().hex)
+    async for ev in runner.stream(req):
+        if ev is not HEARTBEAT:
+            await websocket.send_text(ev.model_dump_json())
 
 
 def create_topic_service(
