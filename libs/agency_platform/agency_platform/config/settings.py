@@ -76,7 +76,8 @@ class PlatformSettings(BaseSettings):
 
     # Model gateway client (topic services + edge). The secret signs short-lived
     # per-run call tokens; the gateway holds the matching secret per client id.
-    model_gateway_url: str = "http://model-gateway:8000"
+    # In-cluster Service name: traffic never leaves the namespace (NetworkPolicy); there is no TLS endpoint to call.
+    model_gateway_url: str = "http://model-gateway:8000"  # NOSONAR python:S5332 — in-cluster, see above
     model_gateway_client_secret: SecretStr | None = None
 
     # HTTP hardening

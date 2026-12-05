@@ -20,7 +20,18 @@ from agency_platform.config.registry import skills_config
 from agency_platform.repositories.skills import SkillRepository
 
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
-_FRONT = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
+
+
+def _split_front_matter(text: str) -> tuple[str, str] | None:
+    """Pure: '---' line, YAML, '---' line, body → (yaml, body); None without front matter.
+    A line scan, not a regex: linear time on any input (a lazy DOTALL regex can backtrack polynomially)."""
+    lines = text.splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return None
+    for i in range(1, len(lines)):
+        if lines[i].strip() == "---":
+            return "".join(lines[1:i]), "".join(lines[i + 1:])
+    return None
 
 
 class SkillFormatError(ValueError):
@@ -36,11 +47,11 @@ class SkillDoc:
 
 def parse_skill_md(text: str, fallback_name: str = "") -> SkillDoc:
     """Pure: SKILL.md → name, description, instructions. Raises SkillFormatError with a human reason."""
-    m = _FRONT.match(text.lstrip("﻿"))
-    if not m:
+    front = _split_front_matter(text.lstrip("﻿"))
+    if front is None:
         raise SkillFormatError("SKILL.md has no front matter (--- name / description ---)")
     try:
-        meta = yaml.safe_load(m.group(1)) or {}
+        meta = yaml.safe_load(front[0]) or {}
     except yaml.YAMLError as exc:
         raise SkillFormatError(f"SKILL.md front matter is not valid YAML ({exc.__class__.__name__})") from exc
     if not isinstance(meta, dict):
@@ -51,7 +62,7 @@ def parse_skill_md(text: str, fallback_name: str = "") -> SkillDoc:
         raise SkillFormatError(f"skill name {name!r} must be lowercase letters, digits and '-' (2-63 chars)")
     if not description:
         raise SkillFormatError("SKILL.md needs a description (it is how the skill gets picked)")
-    body = text[m.end():].strip()
+    body = front[1].strip()
     if not body:
         raise SkillFormatError("SKILL.md has no instructions")
     return SkillDoc(name, description[:1024], body)

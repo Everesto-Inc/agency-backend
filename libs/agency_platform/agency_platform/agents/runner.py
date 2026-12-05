@@ -14,7 +14,7 @@
 import asyncio
 import contextlib
 import logging
-import random
+import secrets
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
@@ -46,6 +46,7 @@ from agency_platform.skills import LoadedSkill, skill_library
 from agency_platform.tools.vision import MARKER
 
 logger = logging.getLogger(__name__)
+_RNG = secrets.SystemRandom()  # OS randomness — used for the online-eval sample
 
 HEARTBEAT = AgentEvent(type="status", content="", data={"heartbeat": True})
 OUT_OF_SCOPE = "OUT_OF_SCOPE"   # an agent's "not my kind of question" → the runner answers directly instead
@@ -491,7 +492,8 @@ class TopicRunner:
         AGENT_RUN_LATENCY.labels(self.topic).observe(latency_s)
         usage = await self._meter.run_usage(req.request_id)
         success = outcome.status == "success"
-        sampled = success and not outcome.cache_hit and random.random() < evals().online.sample_rate  # noqa: S311
+        # OS randomness (secrets): not needed for a 5 % sample, but no predictable PRNG anywhere in the platform
+        sampled = success and not outcome.cache_hit and _RNG.random() < evals().online.sample_rate
         try:
             await self._runs.finish(req.request_id, RunResult(
                 status=outcome.status,

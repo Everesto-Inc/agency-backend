@@ -24,7 +24,7 @@ class FakeLLM:
         self.call_token = "fake-call-token"  # noqa: S105
 
     def openai_compat(self, *, task: str | None = None, tier: Any = None) -> OpenAICompatConfig:
-        return OpenAICompatConfig("http://fake-gateway/v1", self.call_token, f"task-{task}" if task else "auto")
+        return OpenAICompatConfig("https://fake-gateway/v1", self.call_token, f"task-{task}" if task else "auto")
 
     def _answer(self, task: str | None, messages: list[dict[str, Any]]) -> str:
         key = task or "auto"

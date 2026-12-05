@@ -122,5 +122,5 @@ def test_analytics_math():
 
 def test_autogen_client_points_at_model_gateway():
     client = gateway_client(fake_context("finance", FakeLLM({}), ROOT / "prompts"), "investment_analysis")
-    assert client._raw_config["base_url"] == "http://fake-gateway/v1"
+    assert client._raw_config["base_url"] == "https://fake-gateway/v1"
     assert client._raw_config["model"] == "task-investment_analysis"

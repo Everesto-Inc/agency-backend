@@ -140,7 +140,7 @@ async def test_agent_streams_each_step_checks_prices_and_keeps_the_trace(fetch, 
 def test_crewai_llm_points_at_model_gateway():
     ctx = fake_context("product_finder", FakeLLM({}), ROOT / "prompts")
     llm = _llm(ctx, "tool_use")
-    assert llm.model == "task-tool_use" and llm.base_url == "http://fake-gateway/v1"
+    assert llm.model == "task-tool_use" and llm.base_url == "https://fake-gateway/v1"
 
 
 def test_page_helpers():
