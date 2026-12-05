@@ -1,6 +1,7 @@
 """Password hashing (bcrypt). bcrypt only uses the first 72 bytes, so longer
 passwords are rejected at the API boundary instead of silently truncated."""
 import asyncio
+import secrets
 
 import bcrypt
 
@@ -9,7 +10,8 @@ _ROUNDS = 12
 
 # Verified against when the user doesn't exist, so a login attempt costs the
 # same either way and response timing doesn't reveal which emails are registered.
-_DUMMY_HASH = bcrypt.hashpw(b"timing-equaliser", bcrypt.gensalt(_ROUNDS))
+# Random per process: it must never match anything, and there is no fixed string to leak.
+_DUMMY_HASH = bcrypt.hashpw(secrets.token_bytes(32), bcrypt.gensalt(_ROUNDS))
 
 
 async def hash_password(password: str) -> str:

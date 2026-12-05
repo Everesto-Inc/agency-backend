@@ -51,11 +51,16 @@ class ConnectionInfo:
         if self.ssl_mode in {"DISABLED", "PREFERRED"}:
             return None
         ctx = ssl.create_default_context(cafile=self.ssl_ca) if self.ssl_ca else ssl.create_default_context()
-        if self.ssl_mode == "REQUIRED":  # encrypted, server cert not verified (HeatWave default certs)
-            ctx.check_hostname = False
-            ctx.verify_mode = ssl.CERT_NONE
+        # MySQL client ssl-mode semantics, chosen per environment in DATABASE_URL (default: full verification):
+        #   REQUIRED  = encrypted, server certificate NOT checked (HeatWave default certs: no CA / hostname to check)
+        #   VERIFY_CA = certificate checked against ssl-ca, hostname not (HeatWave certs name no private IP)
+        #   VERIFY_IDENTITY = certificate + hostname (create_default_context as is)
+        # Weakening is explicit and opt-in by the operator, never a default — hence the suppressions.
+        if self.ssl_mode == "REQUIRED":
+            ctx.check_hostname = False  # NOSONAR python:S5527 — MySQL ssl-mode=REQUIRED semantics (see above)
+            ctx.verify_mode = ssl.CERT_NONE  # NOSONAR python:S4830 — same
         elif self.ssl_mode == "VERIFY_CA":
-            ctx.check_hostname = False
+            ctx.check_hostname = False  # NOSONAR python:S5527 — MySQL ssl-mode=VERIFY_CA semantics (see above)
         return ctx
 
 

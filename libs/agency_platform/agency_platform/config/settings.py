@@ -45,7 +45,8 @@ class PlatformSettings(BaseSettings):
     # Persistence
     # MySQL (local) / OCI HeatWave MySQL (prod):
     #   mysql://user:pass@host:3306/agency?ssl-mode=VERIFY_CA&ssl-ca=/etc/agency/db-ca.pem
-    database_url: SecretStr = SecretStr("mysql://agency:localdev@localhost:3306/agency")
+    # No credentials in code: docker compose / the cluster always set DATABASE_URL (this default only names the host).
+    database_url: SecretStr = SecretStr("mysql://agency@localhost:3306/agency")
     db_pool_min_size: int = 1
     db_pool_max_size: int = 10
     db_statement_timeout_ms: int = 30_000
