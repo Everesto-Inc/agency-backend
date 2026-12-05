@@ -1,7 +1,8 @@
 # CI for agency-backend — managed by Backstage (Edit pipeline flips the switches below), built on Loop.
 # This repo builds 6 images from one Dockerfile (see ci/README.md):
-#   loop    quality gate once (Gitleaks, Trivy, tests via ci/test.sh, Semgrep, SonarQube) + the edge-gateway image
-#   images  the other 5 service images, only after `loop` passed (scans + build + push; no duplicate quality run)
+#   loop    all checks in parallel (Loop v1.2: Gitleaks, Trivy, tests via ci/test.sh, lint, Semgrep, SonarQube after
+#           the tests) + the edge-gateway image (cached build)
+#   images  the other 5 service images, only after `loop` passed (scans + cached build + push; no duplicate quality run)
 # Images: ghcr.io/everesto-inc/agency-<service>:sha-<7> (pushed from main only).
 name: CI
 
@@ -10,11 +11,12 @@ on:
     branches: [main]
     paths-ignore: ['docs/**', 'mkdocs.yml', 'catalog-info.yaml', '*.md']   # docs/settings only → no rebuild
   pull_request:
+    paths-ignore: ['docs/**', 'mkdocs.yml', 'catalog-info.yaml', '*.md']
   workflow_dispatch:
 
 concurrency:
-  # pull requests: a newer push cancels the older run · main: every commit finishes (each one publishes an image)
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  # one run per branch: a newer push cancels the older run (a cancelled main run publishes nothing; the next one does)
+  group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -22,11 +24,13 @@ permissions:
 
 jobs:
   loop:
-    uses: Everesto-Inc/loop/.github/workflows/pipeline.yml@4d70c4efcdad7bd522d60fe13d6c324a83fe0936 # v1.1.2
+    uses: Everesto-Inc/loop/.github/workflows/pipeline.yml@ca1bb3ae15c896b0dfd8fd53f808eb8ee8f49390 # v1.2.0
     with:
       stack: docker          # uv monorepo: no root requirements.txt — tests run via test-command
       runner: ubuntu-24.04-arm
       tests: true
+      lint: true
+      lint-command: pipx run ruff check --output-format=github libs services scripts   # + hadolint on the Dockerfile
       semgrep: true
       sonarqube: true
       trivy: report
@@ -60,7 +64,7 @@ jobs:
           - { image: agency-topic-product-finder, service: topic_product_finder, module: "product_finder.main:app", playwright: "false" }
           - { image: agency-topic-finance, service: topic_finance, module: "finance.main:app", playwright: "false" }
           - { image: agency-quality-worker, service: quality_worker, module: "quality.__main__:main", playwright: "false" }
-    uses: Everesto-Inc/loop/.github/workflows/pipeline.yml@4d70c4efcdad7bd522d60fe13d6c324a83fe0936 # v1.1.2
+    uses: Everesto-Inc/loop/.github/workflows/pipeline.yml@ca1bb3ae15c896b0dfd8fd53f808eb8ee8f49390 # v1.2.0
     with:
       stack: docker
       runner: ubuntu-24.04-arm
