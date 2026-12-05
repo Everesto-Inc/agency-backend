@@ -104,7 +104,7 @@ async def get_current_user(
 CurrentUser = Annotated[AuthenticatedUser, Depends(get_current_user)]
 
 
-async def require_admin(user: CurrentUser) -> AuthenticatedUser:
+def require_admin(user: CurrentUser) -> AuthenticatedUser:   # FastAPI accepts sync dependencies
     if not user.is_admin:
         raise ForbiddenError("Admin role required")
     return user

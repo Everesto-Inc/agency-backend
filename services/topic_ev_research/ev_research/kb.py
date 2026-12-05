@@ -170,7 +170,7 @@ def brand_key(make: str) -> str:
     return _ALIASES.get(c, c)
 
 
-_NOISE = {"electric", "elektro", "electrique", "ev", "bev"}   # "Corsa Electric" = "Corsa-e"
+_NOISE = {"electric", "elektro", "electrique", "ev", "bev"}   # e.g. the Corsa Electric is the Corsa-e
 
 
 def _tokens(s: str) -> list[str]:

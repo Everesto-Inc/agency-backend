@@ -73,7 +73,7 @@ def structured_offers(html: str) -> list[StructuredOffer]:
     for script in HTMLParser(html).css('script[type="application/ld+json"]'):
         try:
             data = json.loads(script.text(strip=True))
-        except (json.JSONDecodeError, ValueError):
+        except ValueError:   # incl. json.JSONDecodeError
             continue
         for node in _walk(data):
             if "product" not in _types(node):

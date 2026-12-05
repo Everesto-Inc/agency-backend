@@ -75,7 +75,10 @@ def check(path: Path) -> int:
     expected = [ln.split("=", 1)[0] for ln in generate()] + PROVIDER_KEYS
     gaps = 0
     for k in expected + OPTIONAL_KEYS:
-        state = "set" if values.get(k) else ("optional" if k in OPTIONAL_KEYS else "MISSING")
+        if values.get(k):
+            state = "set"
+        else:
+            state = "optional" if k in OPTIONAL_KEYS else "MISSING"
         gaps += state == "MISSING"
         print(f"  {state:<8} {k}")
     if gaps:

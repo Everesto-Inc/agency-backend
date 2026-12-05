@@ -17,14 +17,12 @@ get() returns file + that draft's values for THIS request only. Live traffic nev
 import logging
 import threading
 from pathlib import Path
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 import yaml
 from pydantic import BaseModel, ValidationError
 
 logger = logging.getLogger(__name__)
-
-M = TypeVar("M", bound=BaseModel)
 
 
 def deep_merge(base: Any, over: Any) -> Any:
@@ -55,7 +53,7 @@ class ParamFileError(RuntimeError):
     """Raised when a parameter file can't be loaded and no good version exists."""
 
 
-class ParamFile(Generic[M]):
+class ParamFile[M: BaseModel]:
     """One YAML file bound to a pydantic model, reloaded when it changes on disk."""
 
     def __init__(self, path: Path, model: type[M]) -> None:

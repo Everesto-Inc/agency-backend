@@ -33,8 +33,8 @@ def _number(value: Any) -> float | None:
     if isinstance(value, int | float):
         return float(value)
     if isinstance(value, str):
-        s = re.sub(r"[\s  ]", "", value).replace("€", "").replace("$", "")
-        if re.fullmatch(r"\d{1,3}([.,]\d{3})+", s):            # 32.990 / 32,990 = thousands
+        s = re.sub(r"\s", "", value).replace("€", "").replace("$", "")
+        if re.fullmatch(r"\d{1,3}([.,]\d{3})+", s):            # thousands separators, e.g. 32.990 or 32,990
             s = re.sub(r"[.,]", "", s)
         s = s.replace(",", ".")
         try:
@@ -90,7 +90,7 @@ class QuoteSupportsValue:
 
 
 class QuoteOnPage:
-    def check(self, c: Candidate, spec: FieldSpec) -> Verdict:
+    def check(self, c: Candidate, _spec: FieldSpec) -> Verdict:
         if c.page_text is None:            # structured open data: the quote is built from the record itself
             return Verdict(True, c)
         ok = fold(c.quote) in fold(c.page_text)

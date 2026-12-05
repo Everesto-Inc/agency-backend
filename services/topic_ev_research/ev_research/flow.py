@@ -318,7 +318,7 @@ async def tool_agent(state: EVState, deps: Deps) -> dict[str, Any]:
 OnStep = Callable[[str, dict[str, Any]], Awaitable[None]]
 
 
-async def _no_step(name: str, out: dict[str, Any]) -> None:
+async def _no_step(name: str, out: dict[str, Any]) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
     return None
 
 

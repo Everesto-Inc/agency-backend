@@ -121,13 +121,13 @@ class Executor:
             return 0.0
 
     def _record(self, meta: CallMeta, d: RouteDecision, tier: Tier, model_id: str, attempt: int, status: str,
-                error: str | None, pt: int, ct: int, cost: float, started: float, streamed: bool,
+                error: str | None, tokens: tuple[int, int], cost: float, started: float, streamed: bool,
                 *, canary: bool = False, cached: bool = False) -> CallRecord:
         return CallRecord(
             request_id=meta.request_id, user_id=meta.user_id, client_id=meta.client_id, task=d.task,
             prompt_ref=meta.prompt_ref, requested_model=d.requested, route_source=d.source,
             route_reason=d.reason, tier=tier.value, model=model_id, attempt=attempt, status=status,
-            error_type=error, prompt_tokens=pt, completion_tokens=ct, cost_usd=cost,
+            error_type=error, prompt_tokens=tokens[0], completion_tokens=tokens[1], cost_usd=cost,
             latency_ms=int((time.perf_counter() - started) * 1000), streamed=streamed,
             canary=canary, cached=cached, pii_redactions=meta.pii_redactions,
         )
@@ -174,7 +174,7 @@ class Executor:
             started = time.perf_counter()
             if (hit := await self._cache.get(key)) is not None:
                 await self._recorder.record(self._record(
-                    meta, decision, tier, model_id, 0, "success", None, 0, 0, 0.0, started, False,
+                    meta, decision, tier, model_id, 0, "success", None, (0, 0), 0.0, started, False,
                     canary=is_canary, cached=True,
                 ))
                 return litellm.ModelResponse(**hit), Outcome(model_id, spec, tier, 0, canary=is_canary, cached=True)
@@ -185,7 +185,7 @@ class Executor:
                 resp = await litellm.acompletion(**self._kwargs(spec, messages, params, meta, decision, models))
             except Exception as exc:
                 await self._recorder.record(
-                    self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, 0, 0, 0.0,
+                    self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, (0, 0), 0.0,
                                  started, False, canary=is_canary)
                 )
                 if self._is_fatal(exc):
@@ -197,7 +197,7 @@ class Executor:
             pt = int(getattr(usage, "prompt_tokens", 0) or 0)
             ct = int(getattr(usage, "completion_tokens", 0) or 0)
             await self._recorder.record(
-                self._record(meta, decision, tier, model_id, attempt, "success", None, pt, ct,
+                self._record(meta, decision, tier, model_id, attempt, "success", None, (pt, ct),
                              self._cost(spec, resp, pt, ct), started, False, canary=is_canary)
             )
             if key is not None and attempt == 1:  # cache only the planned model's answer
@@ -224,7 +224,7 @@ class Executor:
                 continue
             except Exception as exc:
                 await self._recorder.record(
-                    self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, 0, 0, 0.0,
+                    self._record(meta, decision, tier, model_id, attempt, "error", type(exc).__name__, (0, 0), 0.0,
                                  started, True, canary=is_canary)
                 )
                 if self._is_fatal(exc):
@@ -274,7 +274,7 @@ class Executor:
                     cost = 0.0
             await self._recorder.record(
                 self._record(meta, decision, outcome.tier, outcome.model_id, outcome.attempts, status,
-                             error, pt, ct, cost, started, True, canary=outcome.canary)
+                             error, (pt, ct), cost, started, True, canary=outcome.canary)
             )
 
 

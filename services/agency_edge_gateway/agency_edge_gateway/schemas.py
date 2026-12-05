@@ -12,7 +12,7 @@ from agency_platform.auth.profiles import ProfileOut
 class TokenPair(BaseModel):
     access_token: str = Field(..., description="Bearer token for every other endpoint (short-lived)")
     refresh_token: str = Field(..., description="Single-use; exchange at /auth/refresh for a new pair")
-    token_type: Literal["bearer"] = "bearer"  # noqa: S105 - OAuth2 token type, not a secret
+    token_type: Literal["bearer"] = "bearer"  # noqa: S105  (OAuth2 token type, not a secret)
     expires_in: int = Field(..., description="Access token lifetime in seconds")
     plan: str = Field(..., description="Effective subscription plan")
 

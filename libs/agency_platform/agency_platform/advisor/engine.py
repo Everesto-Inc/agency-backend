@@ -263,7 +263,9 @@ class Advisor:
         v = o.value
         if isinstance(v, Mapping) and ("min" in v or "max" in v):
             lo, hi = v.get("min"), v.get("max")
-            return (lo + hi) / 2 if lo is not None and hi is not None else (lo if lo is not None else hi)
+            if lo is not None and hi is not None:
+                return (lo + hi) / 2
+            return lo if lo is not None else hi
         return v
 
     def _switch(self, s: Session, km: float | None, context: Mapping[str, Any]) -> tuple[Switch | None, list[str]]:

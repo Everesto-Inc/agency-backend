@@ -87,9 +87,10 @@ def _gateway_client(user: AuthenticatedUser, request: Request) -> ModelGatewayCl
     settings = get_settings()
     if settings.model_gateway_client_secret is None:
         return None
+    draft = current_draft()
     token = mint_call_token(
         CallClaims(client_id="edge", user_id=user.id, plan=user.plan, request_id=request.state.request_id,
-                   config_draft=draft.id if (draft := current_draft()) else None),
+                   config_draft=draft.id if draft else None),
         settings.model_gateway_client_secret.get_secret_value(),
         ttl_s=60,
     )

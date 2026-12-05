@@ -48,7 +48,7 @@ class AdemeSource:
             self._rows, self._loaded = parse(r.content), time.monotonic()
         return self._rows
 
-    async def fetch(self, req: LookupRequest, spec: FieldSpec) -> list[Candidate]:
+    async def fetch(self, req: LookupRequest, _spec: FieldSpec) -> list[Candidate]:
         column = COLUMN.get(req.field)
         make, model = req.hints.get("make", ""), req.hints.get("model", "")
         if column is None or not make or not model:

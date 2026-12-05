@@ -20,7 +20,7 @@ from model_gateway.settings import GatewaySettings
 settings = get_settings(GatewaySettings)
 
 
-async def startup(app: FastAPI) -> None:
+async def startup(app: FastAPI) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
     models = models_file()   # shared ParamFile: Admin → Settings overrides + drafts apply
     models.get()  # fail fast on an invalid catalog
     plans()

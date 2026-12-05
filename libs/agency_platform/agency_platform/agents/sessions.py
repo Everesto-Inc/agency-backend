@@ -47,7 +47,10 @@ def messages_to_fold(history: list[dict[str, str]], upto: datetime | str | None,
     cfg = memory() if keep_recent is None or at_least is None else None
     keep_recent = cfg.recent if keep_recent is None else keep_recent  # type: ignore[union-attr]
     at_least = cfg.fold_at_least if at_least is None else at_least    # type: ignore[union-attr]
-    older = history[:-keep_recent] if keep_recent and len(history) > keep_recent else ([] if keep_recent else history)
+    if not keep_recent:
+        older = history
+    else:
+        older = history[:-keep_recent] if len(history) > keep_recent else []
     cutoff = _iso(upto) if upto else ""
     new = [m for m in older if m.get("at") and m["at"] > cutoff]
     return new if len(new) >= at_least else []
@@ -71,7 +74,7 @@ def with_history(prompt: str, history: list[dict[str, str]], last: int | None = 
 class SessionStore:
     def __init__(self, redis: Redis, max_turns: int | None = None, ttl_s: int | None = None) -> None:
         self._r = redis
-        self._max_fixed = max_turns   # None = config/memory.yaml (live)
+        self._max_fixed = max_turns   # None: read config/memory.yaml (live)
         self._ttl_fixed = ttl_s
 
     @property

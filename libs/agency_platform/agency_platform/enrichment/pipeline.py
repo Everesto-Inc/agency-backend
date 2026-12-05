@@ -44,7 +44,7 @@ def split_hints(entity: str) -> dict[str, str]:
     return {(names[i] if i < len(names) else f"part{i + 1}"): p for i, p in enumerate(entity.split("|"))}
 
 
-async def _no_reject(req: LookupRequest, c: Candidate, reason: str) -> None:
+async def _no_reject(req: LookupRequest, c: Candidate, reason: str) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
     return None
 
 

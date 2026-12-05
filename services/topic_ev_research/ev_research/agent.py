@@ -66,7 +66,7 @@ class EVResearchAgent(TopicAgent):
         assert self._sources is not None
         events: asyncio.Queue = asyncio.Queue()
 
-        async def on_step(node: str, out: dict[str, Any]) -> None:
+        async def on_step(node: str, out: dict[str, Any]) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
             if out.get("error"):
                 code = "OUT_OF_SCOPE" if out.get("out_of_scope") else "EV_PIPELINE_ERROR"
                 events.put_nowait(AgentEvent.error(out["error"], code=code, node=node))

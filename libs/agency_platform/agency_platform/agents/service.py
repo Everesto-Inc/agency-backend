@@ -9,14 +9,12 @@ Every topic service exposes the same API under /api/v1/<topic>:
 plus any topic-specific routers the service adds (tagged "<Topic>: tools").
 """
 import asyncio
-import json
 import uuid
 from collections.abc import AsyncIterator, Sequence
 
 from fastapi import APIRouter, FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import StreamingResponse
 from fastapi.routing import APIRoute
-from pydantic import ValidationError
 
 from agency_platform.agents.base import AgentEvent, TopicAgent
 from agency_platform.agents.response_cache import ResponseCache
@@ -123,7 +121,7 @@ def build_topic_router(get_runner, tag: str) -> APIRouter:
                 await websocket.close(code=4401, reason="auth required")
                 return
             user = await authenticate_token(str(first["token"]), get_token_service(), get_account_directory())
-        except (TimeoutError, AppError, ValueError, json.JSONDecodeError):
+        except (TimeoutError, AppError, ValueError):   # incl. json.JSONDecodeError
             await websocket.close(code=4401, reason="auth failed")
             return
         await websocket.send_json({"type": "ready", "topic": runner.topic})
@@ -131,7 +129,7 @@ def build_topic_router(get_runner, tag: str) -> APIRouter:
             while True:
                 try:
                     body = RunBody.model_validate(await websocket.receive_json())
-                except (ValidationError, ValueError, json.JSONDecodeError):
+                except ValueError:   # incl. pydantic ValidationError and json.JSONDecodeError
                     await websocket.send_json({"type": "error", "data": {"code": "BAD_REQUEST"}, "content": "Invalid message"})
                     continue
                 try:

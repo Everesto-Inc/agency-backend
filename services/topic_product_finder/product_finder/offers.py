@@ -104,4 +104,4 @@ async def _offer(url: str, html: str, title: str, text: str, ctx: RunContext) ->
     return Offer(id=oid, retailer=shop, url=url, title=(ex.title or title)[:300], price=ex.price,
                  currency=ex.currency.upper(), shipping=shipping, condition=ex.condition, in_stock=ex.in_stock,
                  source="llm_verified", variant=(ex.variant or storage_in(ex.title or title) or None),
-                 requires_plan=ex.requires_plan if ex.requires_plan is not None else (True if carrier else None))
+                 requires_plan=ex.requires_plan if ex.requires_plan is not None else (bool(carrier) or None))

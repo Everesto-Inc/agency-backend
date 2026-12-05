@@ -19,6 +19,8 @@ import yaml
 from agency_platform.config.registry import skills_config
 from agency_platform.repositories.skills import SkillRepository
 
+SKILL_FILE = "SKILL.md"
+
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
 
 
@@ -123,9 +125,9 @@ class SkillLibrary:
             if ref is None:
                 continue
             if ref.version_id not in self._bodies:
-                text = await self._repo.file(ref.version_id, "SKILL.md") or ""
+                text = await self._repo.file(ref.version_id, SKILL_FILE) or ""
                 self._bodies[ref.version_id] = parse_skill_md(text, ref.name).body
-            files = [f["path"] for f in await self._repo.file_list(ref.version_id) if f["path"] != "SKILL.md"]
+            files = [f["path"] for f in await self._repo.file_list(ref.version_id) if f["path"] != SKILL_FILE]
             out.append(LoadedSkill(ref, self._bodies[ref.version_id], files))
         return out
 
@@ -135,7 +137,7 @@ class SkillLibrary:
         if skill is None:
             return {"error": f"skill {name!r} is not in use for this question"}
         path = path.strip().lstrip("./")
-        if path not in skill.files and path != "SKILL.md":
+        if path not in skill.files and path != SKILL_FILE:
             return {"error": f"no file {path!r}", "files": skill.files[:60]}
         text = await self._repo.file(skill.ref.version_id, path) or ""
         size = skills_config().read_chunk_chars

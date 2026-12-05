@@ -89,8 +89,10 @@ class LlmValueExtractor:
 
     async def extract(self, req: LookupRequest, spec: FieldSpec, page_text: str, url: str) -> Extracted:
         p = self._prompts.get("enrichment", "extract")
-        allowed = (", ".join(f"{k} ({', '.join(w)})" if w else k for k, w in spec.choices.items())
-                   if spec.type == "choice" else spec.type + (f" in {spec.unit}" if spec.unit else ""))
+        if spec.type == "choice":
+            allowed = ", ".join(f"{k} ({', '.join(w)})" if w else k for k, w in spec.choices.items())
+        else:
+            allowed = spec.type + (f" in {spec.unit}" if spec.unit else "")
         system = p.system.format(field=req.field, description=spec.description, allowed=allowed,
                                  item=req.label(), untrusted_rules=UNTRUSTED_DATA_RULES)
         try:

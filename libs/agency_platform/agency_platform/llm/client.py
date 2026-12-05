@@ -14,7 +14,7 @@ Framework-native clients (CrewAI, AutoGen, crawl4ai) get the same routing via
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import Any
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -24,8 +24,6 @@ from agency_platform.errors import QuotaExceededError, ServiceUnavailableError, 
 from agency_platform.llm.tiers import AUTO_ALIAS, Tier, task_alias, tier_alias
 
 logger = logging.getLogger(__name__)
-
-T = TypeVar("T", bound=BaseModel)
 
 # Extension headers understood by the gateway.
 H_MIN_TIER = "X-Agency-Min-Tier"
@@ -130,7 +128,7 @@ class ModelGatewayClient:
             raw=data,
         )
 
-    async def structured(
+    async def structured[T: BaseModel](
         self,
         messages: list[dict[str, Any]],
         schema: type[T],

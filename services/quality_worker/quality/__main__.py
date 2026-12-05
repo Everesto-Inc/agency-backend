@@ -98,14 +98,17 @@ async def _drift(http: httpx.AsyncClient) -> int:
     cfg = evals().drift
     reports = await drift.detect(EvalRepository(await init_db(s)), list(topics().enabled()), cfg)
     for r in reports:
-        state = "FLAGGED " + ",".join(r.flagged) if r.flagged else ("ok" if r.enough_data else "insufficient data")
+        if r.flagged:
+            state = "FLAGGED " + ",".join(r.flagged)
+        else:
+            state = "ok" if r.enough_data else "insufficient data"
         print(f"[{r.topic}] {state}")
     url = s.alert_webhook_url.get_secret_value() if s.alert_webhook_url else os.environ.get(cfg.alert_webhook_env)
     await drift.alert(http, url, reports)
     return 0
 
 
-async def _experiments(http: httpx.AsyncClient) -> int:
+async def _experiments(http: httpx.AsyncClient) -> None:
     """Admin → Experiments: run queued config tests (dataset × live vs draft)."""
     s = settings()
     cfg = evals()
@@ -113,7 +116,7 @@ async def _experiments(http: httpx.AsyncClient) -> int:
     store = ObjectStore.from_settings(s, http)
     if store is None:
         print("experiments: no bucket configured (S3_*) — nothing to do")
-        return 0
+        return
     client = AgencyClient(s, http)
     judge = Judge(await client.gateway(), prompt_store(), cfg.offline.judge_task)
 
@@ -127,7 +130,6 @@ async def _experiments(http: httpx.AsyncClient) -> int:
     done = await experiments.run_pending(ConfigTestRepository(db), DatasetRepository(db), store, run, score,
                                          concurrency=cfg.offline.concurrency)
     print(f"experiments: ran {len(done)} test(s) {done}")
-    return 0
 
 
 async def _main(args: argparse.Namespace) -> int:
@@ -155,7 +157,8 @@ async def _main(args: argparse.Namespace) -> int:
             if args.cmd == "smoke":
                 return await run_smoke(s, http)
             if args.cmd == "experiments":
-                return await _experiments(http)
+                await _experiments(http)
+                return 0
         finally:
             await close_db()
     return 2

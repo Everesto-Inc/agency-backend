@@ -16,13 +16,19 @@ from typing import Any
 _EMAIL = re.compile(r"\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b")
 # International / local phone numbers: needs a + or a separator pattern so plain
 # numbers like prices, years or kWh values are never matched.
-_PHONE = re.compile(
+_PHONE = re.compile(  # NOSONAR python:S5843 — each part keeps prices / years / kWh from matching; tested
     r"(?<![\w.])(?:\+\d{1,3}[\s.\-]?)?(?:\(\d{2,4}\)[\s.\-]?|\d{2,4}[\s.\-])\d{3,4}[\s.\-]\d{3,4}(?![\w.])"
 )
 _CARD = re.compile(r"(?<!\d)\d(?:[ \-]?\d){12,18}(?!\d)")
-_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,4})?\b")
-_IPV4 = re.compile(r"(?<![\d.])(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)(?![\d.])")
+_IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b")
+# four dot-separated numbers; each must be <= 255 (checked in code: simpler than encoding 0-255 in the regex)
+_IPV4 = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])")
+
 _SSN = re.compile(r"(?<!\d)\d{3}-\d{2}-\d{4}(?!\d)")
+
+
+def _ip(m: re.Match[str]) -> str:
+    return "[IP]" if all(int(part) <= 255 for part in m.group().split(".")) else m.group()
 
 
 def _luhn_ok(digits: str) -> bool:
@@ -61,7 +67,7 @@ _DETECTORS: dict[str, tuple[re.Pattern, Callable[[re.Match], str | None]]] = {
     "credit_card": (_CARD, _card),
     "ssn": (_SSN, lambda m: "[SSN]"),
     "phone": (_PHONE, lambda m: "[PHONE]"),
-    "ip_address": (_IPV4, lambda m: "[IP]"),
+    "ip_address": (_IPV4, _ip),
 }
 _ORDER = ["email", "iban", "credit_card", "ssn", "phone", "ip_address"]
 

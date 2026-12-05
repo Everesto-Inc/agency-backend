@@ -23,6 +23,8 @@ from agency_platform.errors import AppError
 from agency_platform.security.injection import check
 from agency_platform.skills import SkillDoc, SkillFormatError, parse_skill_md
 
+SKILL_FILE = "SKILL.md"
+
 API = "https://api.github.com"
 RAW = "https://raw.githubusercontent.com"
 _PART = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
@@ -65,7 +67,7 @@ def parse_github_url(url: str) -> SkillSource:
     if parts[2] not in ("tree", "blob") or len(parts) < 4:
         raise SkillInstallError("Use a folder link like github.com/<owner>/<repo>/tree/<branch>/<folder>")
     ref, rest = parts[3], parts[4:]
-    if rest and rest[-1] == "SKILL.md":
+    if rest and rest[-1] == SKILL_FILE:
         rest = rest[:-1]
     path = posixpath.normpath("/".join(rest)) if rest else ""
     if path in (".", ""):
@@ -109,7 +111,7 @@ def classify(rel: str, size: int) -> str | None:
     ext = posixpath.splitext(rel)[1].lower()
     if ext in _SCRIPT_EXT:
         return "script — never stored or run"
-    if ext not in cfg.text_extensions and posixpath.basename(rel) != "SKILL.md":
+    if ext not in cfg.text_extensions and posixpath.basename(rel) != SKILL_FILE:
         return "not a text file we use"
     if size > cfg.max_file_bytes:
         return f"too big ({size:,} bytes, limit {cfg.max_file_bytes:,})"
@@ -124,9 +126,9 @@ def screen(files: dict[str, str]) -> list[dict[str, Any]]:
         found = check(text)
         if found.is_attempt(threshold):
             out.append({"path": rel, "kind": "injection", "detail": f"{found.detail} (score {found.score})"})
-    body = files.get("SKILL.md", "")
+    body = files.get(SKILL_FILE, "")
     if re.search(r"\b(python3?|bash|node|npx|sh)\s+[\w\"'<>/.-]*\.(py|sh|js|ts)\b", body):
-        out.append({"path": "SKILL.md", "kind": "scripts",
+        out.append({"path": SKILL_FILE, "kind": "scripts",
                     "detail": "the instructions mention scripts — they will not run here; assistants use their own tools"})
     return out
 
@@ -147,13 +149,13 @@ async def fetch_skill(http: httpx.AsyncClient, url: str) -> FetchedSkill:
     prefix = f"{src.path}/" if src.path else ""
     blobs = [(t["path"][len(prefix):], int(t.get("size") or 0)) for t in tree.get("tree", [])
              if t.get("type") == "blob" and t["path"].startswith(prefix)]
-    if not any(rel == "SKILL.md" for rel, _ in blobs):
+    if not any(rel == SKILL_FILE for rel, _ in blobs):
         raise SkillInstallError(f"No SKILL.md in {src.path or 'the repo root'} — link the skill's own folder")
 
     keep: list[tuple[str, int]] = []
     skipped: list[dict[str, str]] = []
     total = 0
-    for rel, size in sorted(blobs, key=lambda b: (b[0] != "SKILL.md", b[0])):
+    for rel, size in sorted(blobs, key=lambda b: (b[0] != SKILL_FILE, b[0])):
         reason = classify(rel, size)
         if reason is None and len(keep) >= cfg.max_files:
             reason = f"over the limit of {cfg.max_files} files"
@@ -184,10 +186,10 @@ async def fetch_skill(http: httpx.AsyncClient, url: str) -> FetchedSkill:
             skipped.append({"path": rel, "reason": "could not be read as UTF-8 text"})
         else:
             files[rel] = text
-    if "SKILL.md" not in files:
+    if SKILL_FILE not in files:
         raise SkillInstallError("SKILL.md could not be downloaded")
     try:
-        doc = parse_skill_md(files["SKILL.md"], posixpath.basename(src.path) or src.repo.lower())
+        doc = parse_skill_md(files[SKILL_FILE], posixpath.basename(src.path) or src.repo.lower())
     except SkillFormatError as exc:
         raise SkillInstallError(str(exc)) from exc
     return FetchedSkill(src, ref, sha, licence, doc, files, skipped, screen(files))

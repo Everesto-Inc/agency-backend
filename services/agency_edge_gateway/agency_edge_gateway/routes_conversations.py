@@ -16,6 +16,8 @@ from agency_platform.repositories import ConversationRepository, RunRepository
 from agency_platform.service import openapi
 from agency_platform.tools.vision import question_only
 
+CONVERSATION_NOT_FOUND = "Conversation not found"
+
 conversations_router = APIRouter(tags=["Conversations"], responses=openapi.AUTHED)
 
 ConversationId = Annotated[str, Path(pattern=SESSION_ID_PATTERN, description="The conversation (= chat session_id)")]
@@ -41,7 +43,7 @@ async def get_conversation(conversation_id: ConversationId, user: CurrentUser, r
     repo = _repo()
     conv = await repo.get(user.id, conversation_id)
     if conv is None:
-        raise NotFoundError("Conversation not found")
+        raise NotFoundError(CONVERSATION_NOT_FOUND)
     pictures = await image_store(request).for_session(user.id, conversation_id)
     messages = [ConversationMessage(**{
         **m, "prompt": question_only(m["prompt"]),   # the user's words; picture descriptions are listed in images
@@ -57,7 +59,7 @@ async def update_conversation(conversation_id: ConversationId, body: Conversatio
     repo = _repo()
     title = body.title.strip() if body.title is not None else None
     if not await repo.update(user.id, conversation_id, title=title or None, pinned=body.pinned):
-        raise NotFoundError("Conversation not found")
+        raise NotFoundError(CONVERSATION_NOT_FOUND)
     conv = await repo.get(user.id, conversation_id)
     assert conv is not None
     return ConversationSummary(**conv)
@@ -69,7 +71,7 @@ async def delete_conversation(conversation_id: ConversationId, user: CurrentUser
     """Gone from the history, questions/answers erased, assistant memory forgotten, pictures you sent deleted
     from storage. Usage (tokens, cost) is kept."""
     if not await _repo().delete(user.id, conversation_id):
-        raise NotFoundError("Conversation not found")
+        raise NotFoundError(CONVERSATION_NOT_FOUND)
     await SessionStore(get_redis()).forget_session(user.id, conversation_id)
     await image_store(request).delete_session(user.id, conversation_id)
 

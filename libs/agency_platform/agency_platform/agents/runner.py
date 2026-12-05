@@ -437,6 +437,7 @@ class TopicRunner:
         secret = self._settings.model_gateway_client_secret
         if secret is None:
             raise ServiceUnavailableError("MODEL_GATEWAY_CLIENT_SECRET is not configured")
+        draft = current_draft()
         token = mint_call_token(
             CallClaims(
                 client_id=self.topic,
@@ -444,7 +445,7 @@ class TopicRunner:
                 plan=req.user.plan,
                 request_id=req.request_id,
                 session_id=req.session_id,
-                config_draft=draft.id if (draft := current_draft()) else None,
+                config_draft=draft.id if draft else None,
             ),
             secret.get_secret_value(),
             ttl_s=cfg.run_timeout_s + 60,

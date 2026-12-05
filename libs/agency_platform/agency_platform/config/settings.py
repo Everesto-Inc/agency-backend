@@ -12,7 +12,7 @@ import base64
 import binascii
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, TypeVar
+from typing import Literal
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -142,14 +142,11 @@ class PlatformSettings(BaseSettings):
         return self
 
 
-S = TypeVar("S", bound=PlatformSettings)
-
-
 @lru_cache
 def _cached(cls: type[PlatformSettings]) -> PlatformSettings:
     return cls()
 
 
-def get_settings(cls: type[S] = PlatformSettings) -> S:  # type: ignore[assignment]
+def get_settings[S: PlatformSettings](cls: type[S] = PlatformSettings) -> S:  # type: ignore[assignment]
     """Cached settings instance for the given settings class."""
     return _cached(cls)  # type: ignore[return-value]

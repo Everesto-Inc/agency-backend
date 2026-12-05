@@ -28,6 +28,8 @@ from agency_platform.errors import AppError, ConflictError, NotFoundError
 from agency_platform.repositories import SettingsRepository
 from agency_platform.service import openapi
 
+DRAFT_NOT_FOUND = "Draft not found"
+
 settings_router = APIRouter(tags=["Admin: settings"], responses=openapi.ADMIN)
 SectionName = Path(pattern=r"^[a-z_]{1,32}$")
 
@@ -247,7 +249,7 @@ async def get_draft(draft_id: int, _: AdminUser) -> DraftView:
     repo = SettingsRepository(get_db())
     d = await repo.draft(draft_id)
     if d is None:
-        raise NotFoundError("Draft not found")
+        raise NotFoundError(DRAFT_NOT_FOUND)
     return _draft_view(d, await repo.live())
 
 
@@ -256,7 +258,7 @@ async def apply_draft(draft_id: int, admin: AdminUser) -> DraftView:
     repo = SettingsRepository(get_db())
     d = await repo.draft(draft_id)
     if d is None:
-        raise NotFoundError("Draft not found")
+        raise NotFoundError(DRAFT_NOT_FOUND)
     view = _draft_view(d, await repo.live())
     if d["status"] != "draft":
         raise ConflictError(f"Draft is already {d['status']}")
@@ -275,7 +277,7 @@ async def apply_draft(draft_id: int, admin: AdminUser) -> DraftView:
 async def discard_draft(draft_id: int, admin: AdminUser) -> DraftView:
     repo = SettingsRepository(get_db())
     if await repo.draft(draft_id) is None:
-        raise NotFoundError("Draft not found")
+        raise NotFoundError(DRAFT_NOT_FOUND)
     if not await repo.decide_draft(draft_id, "discarded", admin.email):
         raise ConflictError("Draft is not open any more")
     return _draft_view(await repo.draft(draft_id), await repo.live())  # type: ignore[arg-type]

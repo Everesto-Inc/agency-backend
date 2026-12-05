@@ -87,7 +87,7 @@ def summary(report: RunReport, queued: int) -> dict[str, Any]:
             "failures": [f"{i.entity}/{i.field}: {i.error}" for i in report.items if i.error][:20]}
 
 
-async def main(argv: list[str] | None = None) -> int:
+async def main(argv: list[str] | None = None) -> None:
     from agency_platform.config.registry import prompt_store
     from agency_platform.db import close_db, get_db, init_db
     from agency_platform.observability.logging import configure_logging
@@ -104,7 +104,7 @@ async def main(argv: list[str] | None = None) -> int:
     cfg = p.enrichment
     if not cfg.fields:
         print(json.dumps({"skipped": "no enrichment fields configured"}))
-        return 0
+        return
     secret = s.model_gateway_client_secret
     if secret is None:
         raise SystemExit("MODEL_GATEWAY_CLIENT_SECRET is required (web lookups call the cheap model)")
@@ -131,4 +131,3 @@ async def main(argv: list[str] | None = None) -> int:
     out = summary(report, queued)
     logger.info("ev enrichment done", extra={"summary": json.dumps(out)[:2000]})
     print(json.dumps(out, indent=2))
-    return 0

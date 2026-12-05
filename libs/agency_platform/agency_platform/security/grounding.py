@@ -7,7 +7,7 @@ source text (allowing common formatting: 1,299.00 / 1.299,00 / 1 299 / 77.4 / 77
 import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-_SPACE = "[\\s  ]"
+_SPACE = "\\s"   # \s covers NBSP and narrow NBSP too
 
 
 def _variants(value: float) -> set[str]:
@@ -29,7 +29,7 @@ def _variants(value: float) -> set[str]:
             groups.insert(0, digits[-3:])
             digits = digits[:-3]
         for sep in ("", ",", ".", " "):
-            grouped = sep.join(groups) if len(groups) > 1 else (groups[0] if groups else "0")
+            grouped = sep.join(groups) if groups else "0"   # one group joins to itself
             for dec in (".", ","):
                 if dec == sep and len(groups) > 1:
                     continue

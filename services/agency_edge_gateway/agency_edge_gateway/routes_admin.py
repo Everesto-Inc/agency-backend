@@ -41,6 +41,8 @@ from agency_platform.repositories.guardrails import day_series
 from agency_platform.repositories.usage import since, total
 from agency_platform.service import openapi
 
+USER_NOT_FOUND = "User not found"
+
 admin_router = APIRouter(responses=openapi.ADMIN)
 
 USAGE = ["Admin: usage & billing"]
@@ -222,7 +224,7 @@ async def set_plan(user_id: uuid.UUID, body: PlanChange, _: AdminUser) -> PlanCh
         raise BadRequestError(f"Unknown plan '{body.plan}'", available=list(plans().plans))
     account = await AccountRepository(get_db()).set_plan(str(user_id), body.plan, body.expires_at)
     if account is None:
-        raise NotFoundError("User not found")
+        raise NotFoundError(USER_NOT_FOUND)
     await get_account_directory().invalidate(str(user_id))  # takes effect on the next request
     return PlanChanged(id=account.id, plan=account.plan, plan_expires_at=account.plan_expires_at)
 
@@ -261,7 +263,7 @@ class PasswordReset(BaseModel):
                   summary="Reset a user's password and revoke their sessions", responses=openapi.errors(404, 422))
 async def reset_password(user_id: uuid.UUID, body: PasswordReset, _: AdminUser) -> None:
     if not await AccountRepository(get_db()).set_password(str(user_id), body.new_password):
-        raise NotFoundError("User not found")
+        raise NotFoundError(USER_NOT_FOUND)
     await RefreshTokenStore(get_db(), get_settings().refresh_token_ttl_days).revoke_all(str(user_id))
 
 
@@ -272,7 +274,7 @@ async def disable_user(user_id: uuid.UUID, admin: AdminUser) -> None:
     if str(user_id) == admin.id:
         raise BadRequestError("You can't deactivate your own account")
     if not await AccountRepository(get_db()).set_active(str(user_id), False):
-        raise NotFoundError("User not found")
+        raise NotFoundError(USER_NOT_FOUND)
     await RefreshTokenStore(get_db(), get_settings().refresh_token_ttl_days).revoke_all(str(user_id))
     await get_account_directory().invalidate(str(user_id))
 
@@ -282,7 +284,7 @@ async def disable_user(user_id: uuid.UUID, admin: AdminUser) -> None:
 async def enable_user(user_id: uuid.UUID, _: AdminUser) -> None:
     """They can sign in again with their old password; plan and question limit are unchanged."""
     if not await AccountRepository(get_db()).set_active(str(user_id), True):
-        raise NotFoundError("User not found")
+        raise NotFoundError(USER_NOT_FOUND)
     await get_account_directory().invalidate(str(user_id))
 
 
@@ -296,7 +298,7 @@ class QuestionLimit(BaseModel):
 async def set_question_limit(user_id: uuid.UUID, body: QuestionLimit, _: AdminUser) -> None:
     """All assistants together, resets 00:00 UTC. Takes effect on the user's next question."""
     if not await AccountRepository(get_db()).set_question_limit(str(user_id), body.daily_question_limit):
-        raise NotFoundError("User not found")
+        raise NotFoundError(USER_NOT_FOUND)
     await get_account_directory().invalidate(str(user_id))
 
 

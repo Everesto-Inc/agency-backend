@@ -34,12 +34,16 @@ class FakeLLM:
         r = r(key, messages) if callable(r) else r
         return json.dumps(r) if isinstance(r, dict) else r
 
-    async def chat(self, messages: list[dict[str, Any]], *, task: str | None = None, **kw: Any) -> ChatResult:
+    async def chat(  # NOSONAR python:S7503 — async interface: the caller awaits it
+        self, messages: list[dict[str, Any]], *, task: str | None = None, **kw: Any
+    ) -> ChatResult:
         self.calls.append({"task": task, "messages": messages, **kw})
         content = self._answer(task, messages)
         return ChatResult(content, "fake-model", "low", "scripted", {}, {})
 
-    async def structured(self, messages: list[dict[str, Any]], schema: type[BaseModel], *, task: str | None = None, **kw: Any):
+    async def structured(  # NOSONAR python:S7503 — async interface: the caller awaits it
+        self, messages: list[dict[str, Any]], schema: type[BaseModel], *, task: str | None = None, **kw: Any
+    ):
         self.calls.append({"task": task, "messages": messages, "schema": schema.__name__})
         return schema.model_validate(json.loads(self._answer(task, messages)))
 

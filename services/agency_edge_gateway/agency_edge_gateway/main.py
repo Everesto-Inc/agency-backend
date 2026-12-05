@@ -72,7 +72,7 @@ TAGS = [
 ]
 
 
-async def startup(_: FastAPI) -> None:
+async def startup(_: FastAPI) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
     plans()
     topics()
     if not get_token_service().can_issue:

@@ -20,17 +20,17 @@ class ApprovalRule(Protocol):
 
 
 class AutoApprove:
-    def decide(self, c: Candidate, stored: Sequence[Fact]) -> Decision:
+    def decide(self, _c: Candidate, _stored: Sequence[Fact]) -> Decision:
         return Decision(FactStatus.VERIFIED, why="auto")
 
 
 class NeverAuto:
-    def decide(self, c: Candidate, stored: Sequence[Fact]) -> Decision:
+    def decide(self, _c: Candidate, _stored: Sequence[Fact]) -> Decision:
         return Decision(FactStatus.NEEDS_REVIEW, why="always reviewed")
 
 
 class OfficialOrMaker:
-    def decide(self, c: Candidate, stored: Sequence[Fact]) -> Decision:
+    def decide(self, c: Candidate, _stored: Sequence[Fact]) -> Decision:
         if c.source_kind in (SourceKind.OFFICIAL, SourceKind.MAKER):
             return Decision(FactStatus.VERIFIED, why=f"{c.source_kind.value} source")
         return Decision(FactStatus.NEEDS_REVIEW, why="not an official or maker source")

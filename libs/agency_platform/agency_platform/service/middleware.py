@@ -9,6 +9,8 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from agency_platform.observability.logging import request_id_var, user_id_var
 from agency_platform.observability.metrics import HTTP_LATENCY, HTTP_REQUESTS
 
+_RESPONSE_START = "http.response.start"
+
 _REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9\-_]{8,64}$")
 
 
@@ -35,7 +37,7 @@ class RequestContextMiddleware:
         start = time.perf_counter()
 
         async def send_wrapper(message: Message) -> None:
-            if message["type"] == "http.response.start":
+            if message["type"] == _RESPONSE_START:
                 status["code"] = message["status"]
                 message.setdefault("headers", []).append((b"x-request-id", request_id.encode()))
             await send(message)
@@ -66,7 +68,7 @@ class SecurityHeadersMiddleware:
         is_docs = scope["path"].endswith(("/docs", "/openapi.json", "/docs/oauth2-redirect"))
 
         async def send_wrapper(message: Message) -> None:
-            if message["type"] == "http.response.start":
+            if message["type"] == _RESPONSE_START:
                 h = message.setdefault("headers", [])
                 present = {name.lower() for name, _ in h}
 
@@ -130,5 +132,5 @@ class _BodyTooLarge(Exception):
 
 async def _send_413(send: Send) -> None:
     body = b'{"error":{"code":"PAYLOAD_TOO_LARGE","message":"Request body too large"}}'
-    await send({"type": "http.response.start", "status": 413, "headers": [(b"content-type", b"application/json")]})
+    await send({"type": _RESPONSE_START, "status": 413, "headers": [(b"content-type", b"application/json")]})
     await send({"type": "http.response.body", "body": body})

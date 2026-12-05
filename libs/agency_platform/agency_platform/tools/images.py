@@ -31,6 +31,12 @@ from agency_platform.security.guardrails import guardrail
 from agency_platform.security.ssrf import UnsafeURLError, assert_public_url
 from agency_platform.tools.objectstore import ObjectStore
 
+JPEG = "image/jpeg"
+PNG = "image/png"
+WEBP = "image/webp"
+GIF = "image/gif"
+AVIF = "image/avif"
+
 logger = logging.getLogger(__name__)
 
 MAX_WEB_BYTES = 1_500_000
@@ -38,8 +44,8 @@ MAX_WEB_BYTES = 1_500_000
 MAX_UPLOAD_BYTES = 10_000_000         # the browser sends ~300 KB (≤ 1600 px)
 MAX_PER_MESSAGE = 10
 PATH_PREFIX = "/api/v1/images/"
-UPLOAD_TYPES = ("image/jpeg", "image/png", "image/webp")
-WEB_TYPES = (*UPLOAD_TYPES, "image/gif", "image/avif")
+UPLOAD_TYPES = (JPEG, PNG, WEBP)
+WEB_TYPES = (*UPLOAD_TYPES, GIF, AVIF)
 _ID_HEX = 64
 
 
@@ -48,7 +54,7 @@ def image_id(url: str) -> str:
     return hashlib.sha256(url.strip().encode()).hexdigest()
 
 
-_EXT = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "image/avif": ".avif"}
+_EXT = {JPEG: ".jpg", PNG: ".png", WEBP: ".webp", GIF: ".gif", AVIF: ".avif"}
 
 
 def upload_key(user_id: str, session_id: str, iid: str, content_type: str, at: datetime) -> str:
@@ -64,15 +70,15 @@ def is_image_id(value: str) -> bool:
 def sniff(data: bytes) -> str | None:
     """Pure: the real image type from the first bytes (None = not a picture we accept)."""
     if data[:3] == b"\xff\xd8\xff":
-        return "image/jpeg"
+        return JPEG
     if data[:8] == b"\x89PNG\r\n\x1a\n":
-        return "image/png"
+        return PNG
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
+        return WEBP
     if data[:6] in (b"GIF87a", b"GIF89a"):
-        return "image/gif"
+        return GIF
     if data[4:12] in (b"ftypavif", b"ftypavis"):
-        return "image/avif"
+        return AVIF
     return None
 
 

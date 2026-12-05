@@ -37,7 +37,7 @@ async def _loop() -> None:
         await asyncio.sleep(_INTERVAL_S)
 
 
-async def start_quality_gauges(app: FastAPI) -> None:
+async def start_quality_gauges(app: FastAPI) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
     app.state.quality_task = asyncio.create_task(_loop(), name="quality-gauges")
 
 
