@@ -121,14 +121,13 @@ def xlsx_rows(data: bytes, max_bytes: int = 20_000_000) -> list[list[Any]]:
 
 def parse_oil_bulletin(rows: list[list[Any]], names: dict[str, str], url: str) -> list[PriceRow]:
     """Pure: Euro-super 95 + diesel per country, € per litre (the sheet says € per 1000 l)."""
-    header = next((r for r in rows if r and isinstance(r[0], str) and "EUR" in r[0].upper()), None)
+    labelled = [r for r in rows if r and isinstance(r[0], str)]
+    header = next((r for r in labelled if "EUR" in r[0].upper()), None)
     if header is None:
         raise ValueError("Oil Bulletin: header row not found")
-    col_petrol = next(i for i, h in enumerate(header) if isinstance(h, str) and "super 95" in h.lower())
-    col_diesel = next(i for i, h in enumerate(header) if isinstance(h, str) and "automotive gas oil" in h.lower())
-    serial = next((r[0] for r in rows if r and isinstance(r[0], float)), None)
-    period = (date(1899, 12, 30) + timedelta(days=int(serial))).isoformat() if serial else "latest"
-    by_name = {r[0].strip().lower(): r for r in rows if r and isinstance(r[0], str)}
+    col_petrol, col_diesel = _column(header, "super 95"), _column(header, "automotive gas oil")
+    period = _oil_period(rows)
+    by_name = {r[0].strip().lower(): r for r in labelled}
     cols = (("petrol_price_per_liter", col_petrol), ("diesel_price_per_liter", col_diesel))
     out = []
     for cc, name in names.items():
@@ -136,6 +135,16 @@ def parse_oil_bulletin(rows: list[list[Any]], names: dict[str, str], url: str) -
         if r is not None:
             out += _oil_prices(cc, r, cols, period, url)
     return out
+
+
+def _column(header: list[Any], label: str) -> int:
+    return next(i for i, h in enumerate(header) if isinstance(h, str) and label in h.lower())
+
+
+def _oil_period(rows: list[list[Any]]) -> str:
+    """Pure: the bulletin's week (the first numeric first cell is an Excel date serial), else "latest"."""
+    serial = next((r[0] for r in rows if r and isinstance(r[0], float)), None)
+    return (date(1899, 12, 30) + timedelta(days=int(serial))).isoformat() if serial else "latest"
 
 
 def _oil_prices(cc: str, r: list[Any], cols: tuple[tuple[str, int], ...], period: str, url: str) -> list[PriceRow]:
@@ -218,17 +227,7 @@ def match_catalog(rows: list[dict[str, Any]], make: str, model: str, year: int |
     if not want:
         return None
     trim_t = set(_tokens(trim))
-    cands = []
-    for r in rows:
-        if brand_key(r["make"]) != brand:
-            continue
-        have = _tokens(f"{r['model']} {r['variant']}")
-        if not all(_token_in(w, have) for w in want):
-            continue
-        ry = r.get("release_year") or 0
-        year_gap = abs((year or ry) - ry) + (0.5 if year and ry > year else 0)
-        extra = len(set(have) - set(want) - trim_t)
-        cands.append(((-len(trim_t & set(have)), year_gap, extra, -(r["usable_battery_kwh"] or 0)), r))
+    cands = [(k, r) for r in rows if brand_key(r["make"]) == brand and (k := _rank(r, want, trim_t, year))]
     if not cands:
         return None
     cands.sort(key=lambda c: c[0])
@@ -238,9 +237,24 @@ def match_catalog(rows: list[dict[str, Any]], make: str, model: str, year: int |
     best = top[(len(top) - 1) // 2]
     cands = [c for c in cands if c[1] is not best]
     cands.insert(0, (None, best))
-    variants = sorted({f"{r['model']} {r['variant']}".strip() + (f" ({r['release_year']})" if r.get("release_year") else "")
-                       for _, r in cands[1:8]})
+    variants = sorted({_variant_label(r) for _, r in cands[1:8]})
     return {**best, "variants": variants}
+
+
+def _rank(r: dict[str, Any], want: list[str], trim_t: set[str], year: int | None) -> tuple | None:
+    """Pure: sort key of a catalogue row for the asked model (lower = better), None when a model word is missing."""
+    have = _tokens(f"{r['model']} {r['variant']}")
+    if not all(_token_in(w, have) for w in want):
+        return None
+    ry = r.get("release_year") or 0
+    year_gap = abs((year or ry) - ry) + (0.5 if year and ry > year else 0)
+    extra = len(set(have) - set(want) - trim_t)
+    return (-len(trim_t & set(have)), year_gap, extra, -(r["usable_battery_kwh"] or 0))
+
+
+def _variant_label(r: dict[str, Any]) -> str:
+    year = f" ({r['release_year']})" if r.get("release_year") else ""
+    return f"{r['model']} {r['variant']}".strip() + year
 
 
 def catalog_specs(row: dict[str, Any], asked_year: int | None) -> dict[str, Any]:

@@ -67,11 +67,8 @@ class EVResearchAgent(TopicAgent):
         events: asyncio.Queue = asyncio.Queue()
 
         async def on_step(node: str, out: dict[str, Any]) -> None:  # NOSONAR python:S7503 — async interface: the caller awaits it
-            if out.get("error"):
-                code = "OUT_OF_SCOPE" if out.get("out_of_scope") else "EV_PIPELINE_ERROR"
-                events.put_nowait(AgentEvent.error(out["error"], code=code, node=node))
-            elif node in _STATUS and (node != "pictures" or out):  # no picture asked → no status line
-                events.put_nowait(AgentEvent.status(_STATUS[node], node=node))
+            if (ev := _step_event(node, out)) is not None:
+                events.put_nowait(ev)
 
         deps = {"ctx": ctx, "sources": self._sources, "fx": self._fx, "images": self._images}
         job = asyncio.ensure_future(run_flow(prompt, deps, on_step))
@@ -96,3 +93,13 @@ class EVResearchAgent(TopicAgent):
         })
         if final.get("analysis"):
             yield AgentEvent.answer(final["analysis"])
+
+
+def _step_event(node: str, out: dict[str, Any]) -> AgentEvent | None:
+    """Pure: a finished flow step → an error event, a status line, or nothing (no picture asked → no status)."""
+    if out.get("error"):
+        code = "OUT_OF_SCOPE" if out.get("out_of_scope") else "EV_PIPELINE_ERROR"
+        return AgentEvent.error(out["error"], code=code, node=node)
+    if node in _STATUS and (node != "pictures" or out):
+        return AgentEvent.status(_STATUS[node], node=node)
+    return None

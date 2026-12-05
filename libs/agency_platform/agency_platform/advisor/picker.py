@@ -45,13 +45,18 @@ def pick(questions: Sequence[Question], candidates: Sequence[Mapping[str, Any]],
     for q in questions:
         if q.key in asked or not q.field:
             continue
-        counts, known = split(q, candidates)
-        coverage = known / len(candidates)
-        useful = [n for n in counts.values() if n]
-        if coverage < min_coverage or len(useful) < 2 or max(useful) == len(candidates):
-            continue
-        score = entropy(list(counts.values())) * coverage
-        if best is None or score > best.score:
-            shown = [o for o in q.options if o.rule.empty or counts.get(o.id)]
-            best = Pick(q, shown, counts, round(score, 4))
+        p = _score(q, candidates, min_coverage)
+        if p is not None and (best is None or p.score > best.score):
+            best = p
     return best
+
+
+def _score(q: Question, candidates: Sequence[Mapping[str, Any]], min_coverage: float) -> Pick | None:
+    """Pure: how well one question splits the candidates (None = too few known values, or it splits nothing)."""
+    counts, known = split(q, candidates)
+    coverage = known / len(candidates)
+    useful = [n for n in counts.values() if n]
+    if coverage < min_coverage or len(useful) < 2 or max(useful) == len(candidates):
+        return None
+    shown = [o for o in q.options if o.rule.empty or counts.get(o.id)]
+    return Pick(q, shown, counts, round(entropy(list(counts.values())) * coverage, 4))

@@ -192,22 +192,23 @@ async def _local_prices(out: dict[str, Any], deps: Deps) -> None:
             out[key] = {**specs, "base_price_local": {"amount": amount, "currency": local.upper(), "rate_source": RATE_SOURCE}}
 
 
+def _ev_side(specs: dict[str, Any] | None, km: float, kwh_price: float | None) -> dict[str, Any] | None:
+    """Pure: one EV's yearly energy cost (efficiency stated, else derived from battery / range)."""
+    if not specs or kwh_price is None:
+        return None
+    eff, source = specs.get("efficiency_wh_km"), "stated"
+    if eff is None:
+        eff, source = calc.derived_efficiency(specs.get("battery_kwh"), specs.get("range_km")), "derived (battery / range)"
+    if eff is None:
+        return None
+    return {**calc.ev_energy_cost(km, kwh_price, eff), "efficiency_wh_km": eff, "efficiency_source": source}
+
+
 def calculate(state: EVState, deps: Deps | None = None) -> dict[str, Any]:
     km = state["annual_mileage_km"]
     price = state.get("electricity_price")
     kwh_price = float(price["value"]) if price else None
-
-    def ev_side(specs: dict[str, Any] | None) -> dict[str, Any] | None:
-        if not specs or kwh_price is None:
-            return None
-        eff, source = specs.get("efficiency_wh_km"), "stated"
-        if eff is None:
-            eff, source = calc.derived_efficiency(specs.get("battery_kwh"), specs.get("range_km")), "derived (battery / range)"
-        if eff is None:
-            return None
-        return {**calc.ev_energy_cost(km, kwh_price, eff), "efficiency_wh_km": eff, "efficiency_source": source}
-
-    cost_a, cost_b = ev_side(state.get("specs_a")), ev_side(state.get("specs_b"))
+    cost_a, cost_b = _ev_side(state.get("specs_a"), km, kwh_price), _ev_side(state.get("specs_b"), km, kwh_price)
     fuel = None
     if state.get("comparison_mode") == "ev_vs_fuel" and state.get("fuel_price"):
         consumption = params().assumptions.avg_ice_fuel_consumption_l_per_100km

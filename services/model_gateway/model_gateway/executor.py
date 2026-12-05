@@ -186,9 +186,7 @@ class Executor:
                 logger.warning("model attempt failed", extra={"model": model_id, "error": type(exc).__name__})
                 last = exc
                 continue
-            usage = getattr(resp, "usage", None)
-            pt = int(getattr(usage, "prompt_tokens", 0) or 0)
-            ct = int(getattr(usage, "completion_tokens", 0) or 0)
+            pt, ct = _chunk_usage(resp, 0, 0)
             await self._recorder.record(
                 self._record(meta, decision, tier, model_id, attempt, "success", None, (pt, ct),
                              self._cost(spec, resp, pt, ct), started, False, canary=is_canary)
@@ -196,7 +194,7 @@ class Executor:
             if key is not None and attempt == 1:  # cache only the planned model's answer
                 await self._cache.put(key, resp.model_dump(exclude_none=True), models.cache)  # type: ignore[union-attr]
             return resp, Outcome(model_id=model_id, spec=spec, tier=tier, attempts=attempt, canary=is_canary)
-        raise ServiceUnavailableError(f"All candidate models failed ({type(last).__name__ if last else 'none'})")
+        raise _all_failed(last)
 
     async def _cached(self, key: str, planned: Candidate, decision: RouteDecision,
                       meta: CallMeta) -> tuple[Any, Outcome] | None:
@@ -235,7 +233,7 @@ class Executor:
                 continue
             outcome = Outcome(model_id=model_id, spec=spec, tier=tier, attempts=attempt, canary=is_canary)
             return self._relay(first, iterator, outcome, decision, messages, meta, started), outcome
-        raise ServiceUnavailableError(f"All candidate models failed ({type(last).__name__ if last else 'none'})")
+        raise _all_failed(last)
 
     async def _relay(self, first: Any, iterator: AsyncIterator[Any], outcome: Outcome, decision: RouteDecision,
                      messages: list[dict], meta: CallMeta, started: float) -> AsyncIterator[Any]:
@@ -264,6 +262,10 @@ class Executor:
                 self._record(meta, decision, outcome.tier, outcome.model_id, outcome.attempts, status,
                              error, (pt, ct), cost, started, True, canary=outcome.canary)
             )
+
+
+def _all_failed(last: Exception | None) -> ServiceUnavailableError:
+    return ServiceUnavailableError(f"All candidate models failed ({type(last).__name__ if last else 'none'})")
 
 
 def _tiers(decision: RouteDecision, models: ModelsFile) -> list[Tier]:

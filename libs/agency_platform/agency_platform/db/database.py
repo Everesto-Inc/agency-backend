@@ -69,6 +69,8 @@ def parse_url(url: str) -> ConnectionInfo:
 
     ssl-mode follows the MySQL client names: DISABLED | REQUIRED | VERIFY_CA | VERIFY_IDENTITY.
     """
+    if not url:
+        raise ValueError("DATABASE_URL is not set")
     parts = urlsplit(url)
     if parts.scheme not in _SCHEMES:
         raise ValueError(f"DATABASE_URL must be a mysql:// URL (got scheme '{parts.scheme}')")

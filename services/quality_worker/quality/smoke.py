@@ -19,6 +19,29 @@ SMOKE_PROMPTS = {
 }
 
 
+async def _smoke_topic(settings: QualitySettings, http: httpx.AsyncClient, auth: dict[str, str],
+                       topic: str) -> tuple[bool, dict, str]:
+    """One smoke question through the edge (+ a thumbs-up, so feedback is exercised) → (ok, usage, note)."""
+    try:
+        r = await http.post(
+            f"{settings.edge_url}/api/v1/chat",
+            json={"prompt": SMOKE_PROMPTS.get(topic, "hello"), "topic": topic, "stream": False, "session_id": "smoke"},
+            headers=auth, timeout=topics().topics[topic].run_timeout_s + 60,
+        )
+        data = r.json()
+        usage = data.get("usage") or {}
+        ok = bool(r.status_code == 200 and data.get("status") == "success" and data.get("answer"))
+        note = "" if ok else str(data.get("errors") or data.get("error"))[:80]
+        if ok and data.get("request_id"):
+            await http.post(
+                f"{str(topics().topics[topic].service_url).rstrip('/')}/api/v1/{topic}/runs/{data['request_id']}/feedback",
+                json={"score": 1, "comment": "smoke"}, headers=auth,
+            )
+        return ok, usage, note
+    except httpx.HTTPError as exc:
+        return False, {}, type(exc).__name__
+
+
 async def run_smoke(settings: QualitySettings, http: httpx.AsyncClient) -> int:
     client = AgencyClient(settings, http)
     session = await client.login()
@@ -26,24 +49,7 @@ async def run_smoke(settings: QualitySettings, http: httpx.AsyncClient) -> int:
     failures = 0
     print(f"{'topic':<16} {'status':<10} {'tokens':>8} {'cost $':>10}  note")
     for topic in topics().enabled():
-        prompt = SMOKE_PROMPTS.get(topic, "hello")
-        try:
-            r = await http.post(
-                f"{settings.edge_url}/api/v1/chat",
-                json={"prompt": prompt, "topic": topic, "stream": False, "session_id": "smoke"},
-                headers=auth, timeout=topics().topics[topic].run_timeout_s + 60,
-            )
-            data = r.json()
-            usage = data.get("usage") or {}
-            ok = r.status_code == 200 and data.get("status") == "success" and data.get("answer")
-            note = "" if ok else str(data.get("errors") or data.get("error"))[:80]
-            if ok and data.get("request_id"):
-                await http.post(
-                    f"{str(topics().topics[topic].service_url).rstrip('/')}/api/v1/{topic}/runs/{data['request_id']}/feedback",
-                    json={"score": 1, "comment": "smoke"}, headers=auth,
-                )
-        except httpx.HTTPError as exc:
-            ok, usage, note, data = False, {}, type(exc).__name__, {}
+        ok, usage, note = await _smoke_topic(settings, http, auth, topic)
         failures += not ok
         print(f"{topic:<16} {'OK' if ok else 'FAIL':<10} {usage.get('total_tokens', 0):>8} "
               f"{usage.get('cost_usd', 0):>10.5f}  {note}")

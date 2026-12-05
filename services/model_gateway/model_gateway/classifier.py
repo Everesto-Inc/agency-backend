@@ -21,8 +21,9 @@ from agency_platform.llm.tiers import Tier
 from model_gateway.catalog import ClassifierConfig, RoutingConfig
 
 _CODE_RE = re.compile(r"```|Traceback \(most recent call last\)|\bdef \w+\(|\bclass \w+[:(]|;\s*$|\{\s*\"", re.M)
-# a numbered / bulleted line OR a sequencing word (explicit groups: either alternative matches on its own)
-_STEP_RE = re.compile(r"(?m)(?:^\s*(?:\d+[.)]|[-*])\s+)|(?:\b(?:then|after that|finally|first|second|next)\b)", re.I)
+# step markers: a numbered / bulleted line, or a sequencing word (two patterns: no anchor-vs-alternation ambiguity)
+_STEP_LINE_RE = re.compile(r"^\s*(?:\d+[.)]|[-*])\s+", re.M)
+_STEP_WORD_RE = re.compile(r"\b(?:then|after that|finally|first|second|next)\b", re.I)
 
 JudgeFn = Callable[[str], Awaitable[Tier | None]]
 
@@ -62,7 +63,7 @@ def extract_signals(messages: list[dict[str, Any]], has_tools: bool, cfg: Classi
     return Signals(
         chars=total_chars,
         reasoning_hits=sum(1 for term in cfg.reasoning_terms if term in lowered),
-        step_markers=len(_STEP_RE.findall(last_user)),
+        step_markers=len(_STEP_LINE_RE.findall(last_user)) + len(_STEP_WORD_RE.findall(last_user)),
         has_code=bool(_CODE_RE.search(last_user)),
         has_tools=has_tools,
         turns=len(user_msgs),

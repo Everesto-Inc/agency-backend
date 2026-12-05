@@ -175,21 +175,25 @@ class Advisor:
                 out = keep(out, q.field, o.rule)
         return out
 
+    def _must_know_form(self, s: Session, missing: list[Question], left: int) -> Form:
+        """The earliest step's unanswered must-know questions as one form."""
+        step = min(q.step for q in missing)
+        here = [q for q in missing if q.step == step]
+        keys = {q.key for q in here}
+        # a conditional question rides along only if what it depends on is in this same form
+        here = [q for q in here if self._needed(s, q) is True or all(k in keys or k in s.answers for k in q.when or {})]
+        title, intro = self.cfg.title, self.cfg.intro
+        if self.cfg.steps:
+            title, intro = self.cfg.steps[step - 1].title, self.cfg.steps[step - 1].intro or intro
+        return Form(title, intro, [self._form_q(q, q.options) for q in here], "must_know", left,
+                    step, max(len(self.cfg.steps), 1))
+
     def next_form(self, s: Session, candidates: Sequence[Mapping[str, Any]]) -> Form | None:
         """The next form, or None when it's time for the result."""
         left = self.remaining(s, candidates)
         missing = [q for q in self.cfg.must_know if q.key not in s.answers and self._needed(s, q) is not False]
         if missing and not s.skipped:
-            step = min(q.step for q in missing)
-            here = [q for q in missing if q.step == step]
-            keys = {q.key for q in here}
-            # a conditional question rides along only if what it depends on is in this same form
-            here = [q for q in here if self._needed(s, q) is True or all(k in keys or k in s.answers for k in q.when or {})]
-            title, intro = self.cfg.title, self.cfg.intro
-            if self.cfg.steps:
-                title, intro = self.cfg.steps[step - 1].title, self.cfg.steps[step - 1].intro or intro
-            return Form(title, intro, [self._form_q(q, q.options) for q in here], "must_know", len(left),
-                        step, max(len(self.cfg.steps), 1))
+            return self._must_know_form(s, missing, len(left))
         if s.skipped or len(left) <= self.cfg.stop_at or len(s.asked_refine) >= self.cfg.max_refine:
             return None
         p = pick(self.cfg.refine, left, set(s.asked_refine), self.cfg.min_coverage)
@@ -271,12 +275,8 @@ class Advisor:
             return Switch(o.label, None, None, None, None, sw.years, day.label if day else "", insights), notes
         annual, litres, note = _annual_fuel(self._value(s, sw.fuel_spend), km, l100, o.label,
                                             context.get(f"{fuel}_price_eur_l"), context.get("fuel_source"))
-        if note:
-            notes.append(note)
-        co2 = round(litres * sw.co2_kg_per_l[fuel]) if litres and fuel in sw.co2_kg_per_l else None
-        if co2:
-            notes.append(f"CO₂ avoided = exhaust CO₂ of the fuel no longer burned ({sw.co2_kg_per_l[fuel]:g} kg per "
-                         f"litre of {fuel}); making the battery and the electricity are not counted.")
+        co2, co2_note = _co2(sw, fuel, litres)
+        notes += [n for n in (note, co2_note) if n]
         return Switch(o.label, fuel, annual, round(litres) if litres else None, co2, sw.years,
                       day.label if day else "", insights), notes
 
@@ -374,3 +374,12 @@ def _annual_fuel(spend: Any, km: float | None, l100: Any, car_label: str, fuel_p
                 f"{fuel_price:.3f} €/L ({fuel_source or 'official'}).")
         return round(litres * fuel_price), litres, note
     return None, None, ""
+
+
+def _co2(sw: SwitchConfig, fuel: str, litres: float | None) -> tuple[int | None, str]:
+    """Pure: exhaust CO₂ avoided per year (kg) and how it was computed."""
+    co2 = round(litres * sw.co2_kg_per_l[fuel]) if litres and fuel in sw.co2_kg_per_l else None
+    if not co2:
+        return co2, ""
+    return co2, (f"CO₂ avoided = exhaust CO₂ of the fuel no longer burned ({sw.co2_kg_per_l[fuel]:g} kg per "
+                 f"litre of {fuel}); making the battery and the electricity are not counted.")
