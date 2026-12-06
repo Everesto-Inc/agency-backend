@@ -27,7 +27,7 @@ flowchart LR
 | `images` | after `loop` passed, one Loop call per image — no second quality run: `agency-model-gateway`, `agency-topic-ev-research` (+ Playwright), `agency-topic-product-finder`, `agency-topic-finance`, `agency-quality-worker` | tests / semgrep / sonarqube off · trivy `report` |
 
 Docker layers are cached in GitHub Actions (one cache per image): a code-only change skips the dependency install
-layers, so the five images usually build in well under a minute each.
+layers and rebuilds much faster than a first (cold) build.
 
 | Event | Result |
 |---|---|
